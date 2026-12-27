@@ -105,6 +105,7 @@ def verify_adt(data, *, volume_uuid=None):
     for n, kind in enumerate(['a520'] * 2 + ['a720'] * 5 + ['x4']):
         cpu = nodes[f'/cpus/cpu{n}']
         require(cpu[b'reg'] == struct.pack('<I', n << 8) and
+                cpu[b'cluster-type'] == struct.pack('<I', ord('E' if n < 2 else 'P')) and
                 cpu[b'compatible'] == f'arm,cortex-{kind}\0'.encode() and
                 cpu[b'timebase-frequency'] == struct.pack('<I', 19200000) and
                 cpu[b'state'] == (b'waiting\0' if n else b'running\0'), f'CPU {n} mismatch')

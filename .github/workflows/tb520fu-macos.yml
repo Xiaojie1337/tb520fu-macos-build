@@ -18,7 +18,7 @@ concurrency:
 jobs:
   apple:
     if: inputs.target == 'apple' && github.repository == 'Xiaojie1337/tb520fu-macos-build' && github.ref == 'refs/heads/exp/pl001-tb520fu-board-inputs'
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 35
     env:
       PYTHONDONTWRITEBYTECODE: '1'

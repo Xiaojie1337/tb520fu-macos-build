@@ -12,8 +12,8 @@
     "apple-oss-distributions/libdispatch": "701f4d1a24ae9c6863901bbbb22624b7d1b87321"
   },
   "sha256": {
-    "board/tb520fu/platform.dts": "6a0d77101f735d5c63ed8f91acce2cd4c78c824e91002a7990bd23387451b86f",
-    "platform.dtb": "fc6f75bd6bbf3cea6b7c3856ecd599844b03a962ce66f0c502c1d44d279b7120",
+    "board/tb520fu/platform.dts": "88d07ac906de1055eae50adb04480c686bcfe52759e4ca1032dc24bb2e1ed4d3",
+    "platform.dtb": "b2bdbf2e9ae188438c12270b47173af4b06b2f9e4d5f5db7af308dad988cf3df",
     "scripts/unixnu/devicetree.py": "dd72d2e5dfa8183c9ea320a52017d424c1dee70b057972b1ad91225686c49606",
     "profiles/os/macos-27.3-26C5035r/profile.toml": "944e77e4b207151ab4b6a20fb174f8d537178eada54884378ace39bc01da2225",
     "board/tb520fu/boot.toml": "55d6580da0e8426d29e31e30ec8499efff1410fe632df123740c0b67f5383186",
