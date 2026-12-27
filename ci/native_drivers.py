@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'tools'))
 from stage_drivers import stage, check, sha, once, pin, REF, UP, UFS, BOARD, git
 from build_drivers import sources, include_flags
+from verify.macho_archive import verify as verify_archive
+import public_drivers
 
 
 def module(p):
@@ -34,6 +36,21 @@ def checkout(folder,repo,commit):
     pin(folder,commit)
 
 
+HOOKS = ROOT/'patches/xnu/core/0001-lapis-boot-drivers.patch'
+HOOK_SHA = '21e7a9af97747f4f705653e54ade64338edeb678b497c5e4e26067c782792b59'
+HOOK_BASE = {'bsd/kern/bsd_init.c':'2a326866ade7655e132f5e65145a6ac75067afc8525703394a43f49f62473be2',
+             'osfmk/console/serial_console.c':'d5a484afab3bfdd1e06fafa3d67c1d15a07afc847f84c010d7b3ff1fa54e8119'}
+
+
+def apply_hooks(xnu):
+    check(sha(HOOKS)==HOOK_SHA and all(sha(xnu/name)==digest for name,digest in HOOK_BASE.items()),
+          'Unexpected kernel entry points')
+    git(xnu,'apply','--check',HOOKS)
+    git(xnu,'apply',HOOKS)
+    git(xnu,'apply','--reverse','--check',HOOKS)
+    return {name:sha(xnu/name) for name in HOOK_BASE}
+
+
 def prepare(work):
     framework=work/'UniXNU'
     report=json.loads((work/'native-inputs.json').read_bytes())
@@ -47,6 +64,7 @@ def prepare(work):
     checkout(work/'ShengUfs','UniXNU/ShengUfs',UFS)
     src=work/'lapis-sources'
     metadata=stage(src,ref,work/'ShengUfs',framework)
+    metadata['hooks']=apply_hooks(framework/'.cache/xnu-work')
     (work/'driver-inputs.json').write_text(json.dumps(metadata,indent=2)+'\n')
     print('Pinned TB520FU driver sources:',len(metadata['sources']),'files')
 
@@ -58,6 +76,8 @@ def build(work):
     src=work/'lapis-sources'
     meta=json.loads((work/'driver-inputs.json').read_bytes())
     check(meta['tb710fu']==REF and meta['framework']==UP and meta['shengufs']==UFS and
+          set(meta['hooks'])==set(HOOK_BASE) and sha(HOOKS)==HOOK_SHA and
+          all(sha(up/'.cache/xnu-work'/p)==h for p,h in meta['hooks'].items()) and
           all(sha(src/p)==h for p,h in meta['sources'].items()), 'Staged driver inputs changed')
     dest=work/'native-lapis'
     dest.mkdir()
@@ -76,11 +96,26 @@ def build(work):
     report=dict(target='TB520FU_PRC',stage='native-drivers',abi=target.TRIPLE,
                 bootstrap_make_exit=status['make_exit'],bootstrap_objects=status['objects'],
                 objects={},archives={},failed=[],kernel_linked=False,prelinked=False,
+                source_commit=os.environ.get('GITHUB_SHA'),hook_patch_sha256=HOOK_SHA,
+                hook_imports={},definitions={},kernel_make_succeeded=status['make_exit']==0,
                 flashable=False,device_verified=False)
     summary=work/'native-drivers.json'
     def save():
         summary.write_text(json.dumps(report,indent=2)+'\n')
     save()
+    for name,expected in [('bsd/DEVELOPMENT/bsd_init.o',
+                            {'_native_tb520fu_gop_display_start','_tb710fu_cdc_start','_native_source_storage_start'}),
+                           ('osfmk/DEVELOPMENT/serial_console.o',{'_tb710fu_cdc_log_tap_putc'})]:
+        path=obj/name
+        matches=[path] if path.exists() else list(obj.rglob(path.name))
+        if len(matches)==1:
+            target.check_object(matches[0].read_bytes(),path.name)
+            emitted=set(subprocess.check_output(['xcrun','nm','-u','-j',matches[0]],text=True).splitlines())
+            report['hook_imports'][path.name]=sorted(emitted&expected)
+        if report['hook_imports'].get(path.name)!=sorted(expected):
+            print('FAILED: hook references missing in',path.name)
+            report['failed'].append(path.name)
+        save()
     io=up/'refer/IOStorageFamily'
     vroot=up/'kits/VerifiedRoot'
     virtio=up/'drivers/VirtioMmioBlock'
@@ -108,7 +143,8 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
     ram=up/'drivers/RamBlock/NativeRamBlock.cpp'
     groups={
         'LapisBoard':sources(src),
-        'LapisGOP':[src/'gop/NativeGOPPresenter.cpp'],
+        'LapisGOP':[BOARD/'LapisConsole.cpp'],
+        'LapisPresenter':[src/'gop/NativeGOPPresenter.cpp'],
         'LapisCDC':[package/'Tb710fuUsbCdc/CdcXnu.c',package/'Tb710fuRpmhXnu.cpp'],
         'LapisEPSS':[package/'Tb710fuCpuFreq.cpp'],
         'LapisStorage':[base,src/'ufs/NativeUfs.cpp',ram,package/'SourceStorage.cpp',
@@ -123,6 +159,10 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
             opts=flags+include_flags(src)+(storage_flags if family=='LapisStorage' else [])
             cmd=adapter.compile_command(recipe,path,out,includes,opts)
             cmd=['--target='+target.TRIPLE if v.startswith('--target=') else v for v in cmd]
+            if out.name in public_drivers.NAMES:
+                cmd+=['-g0','-fno-record-command-line',
+                      '-ffile-prefix-map='+str(work)+'=build',
+                      '-ffile-prefix-map='+str(ROOT)+'=tb520fu']
             # The unmodified Apple IOStorageFamily file follows the upstream recipe.
             # Keep the complete warning stream locally on the runner.
             if path==base:
@@ -154,17 +194,33 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
             save()
         if len(members)==len(files):
             archive=dest/('lib'+family+'.a')
-            subprocess.run(['xcrun','ar','rcs',archive,*members],check=True)
-            check(subprocess.check_output(['xcrun','ar','t',archive],text=True).splitlines()==
-                  [p.name for p in members],'Archive member mismatch')
-            if family=='LapisStorage':
-                undefined=subprocess.check_output(['xcrun','nm','-u','-j',archive],text=True)
-                check('_boot_progress_poll' not in undefined.splitlines(),'Unwanted observer import')
-            report['archives'][family]=dict(sha256=sha(archive),size=archive.stat().st_size,members=len(members))
-            print('PASS',family,len(members),'Mach-O objects',flush=True)
+            try:
+                subprocess.run(['xcrun','libtool','-static','-o',archive,*members],check=True,timeout=60)
+                verified=verify_archive(archive,members)
+                if family=='LapisStorage':
+                    undefined=subprocess.check_output(['xcrun','nm','-u','-j',archive],text=True)
+                    check('_boot_progress_poll' not in undefined.splitlines(),'Unwanted observer import')
+                defined=set(subprocess.check_output(['xcrun','nm','-g','-j','-U',archive],text=True).splitlines())
+                imports=set().union(*report['hook_imports'].values())
+                for sym in sorted(defined & imports):
+                    check(sym not in report['definitions'],'Duplicate provider for '+sym)
+                    report['definitions'][sym]=family
+                report['archives'][family]=verified
+                print('PASS',family,len(members),'Mach-O objects',flush=True)
+            except (ValueError,subprocess.SubprocessError) as exc:
+                print('FAILED',family,type(exc).__name__,str(exc)[:120] if isinstance(exc,ValueError) else '',flush=True)
+                report['failed'].append(family)
             save()
+    expected={'_native_tb520fu_gop_display_start':'LapisGOP','_tb710fu_cdc_start':'LapisCDC',
+              '_native_source_storage_start':'LapisStorage','_tb710fu_cdc_log_tap_putc':'LapisBoard'}
+    report['driver_entry_points_resolved']=report['definitions']==expected
+    report['first_boot_archives']=['LapisGOP','LapisCDC','LapisStorage','LapisBoard']
+    report['auxiliary_archives']=['LapisEPSS','LapisPresenter']
+    save()
     print('TB520FU native driver audit',len(report['objects']),'objects. Unlinked. Failed:',report['failed'])
-    check(not report['failed'] and len(report['archives'])==len(groups),'Incomplete native driver set')
+    check(not report['failed'] and len(report['archives'])==len(groups)
+          and report['driver_entry_points_resolved'],'Incomplete native driver set')
+    public_drivers.export(work,report)
 
 
 if __name__=='__main__':

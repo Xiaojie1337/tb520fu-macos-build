@@ -194,6 +194,10 @@ def cdc_platform(s):
     s = span(s,'extern void tb710fu_a750_start(', 'extern volatile uint32_t armcpu_gic_ready;')
     s = span(s,'static char gRxLine[192];','static const char *gStage;')
     s = span(s,'static void cdc_smmu_write(', 'static void cdc_delay(')
+    # Preserve Lapis factory eUSB2 tuning. Do not program the reference tablet's analog settings.
+    s = span(s,'                        TB710FU_CDC_REPEATER_ENABLE, 0x80u) ||',
+             '        cdc_refuse("spmi-write");','''                        TB710FU_CDC_REPEATER_ENABLE, 0x80u)) {
+''')
     s = span(s,'/* Host-to-device commands accepted', '// SM8650 USB30_PRIM block')
     s = span(s,'    // Once the route is open,','    cdc_refuse(cdc_smmu_tag(result));')
     s = span(s,'    if (tb710fu_a750_start) {', '    if (!native_tb710fu_gop_display_start)')
@@ -206,7 +210,8 @@ def cdc_platform(s):
     s = once(s,'.on_rx = cdc_on_rx','.on_rx = NULL')
     s = s.replace('"TB710FU','"TB520FU').replace('tb710fu-cdc','tb520fu-cdc').replace('tb710fu-gop-settle','tb520fu-gop-settle')
     s = s.replace('native_tb710fu_gop_display_start','native_tb520fu_gop_display_start')
-    for forbidden in ('gPendingCmd','cdc_on_rx','_shell_', 'cdc_smmu_write','cdc_set_edl_cookie','cdc_smc4','tb710fu_a750_start'):
+    for forbidden in ('gPendingCmd','cdc_on_rx','_shell_', 'cdc_smmu_write','cdc_set_edl_cookie','cdc_smc4',
+                      'tb710fu_a750_start','TB710FU_CDC_REPEATER_TUNE_'):
         check(forbidden not in s, 'Unexpected Lapis CDC code: '+forbidden)
     return s
 

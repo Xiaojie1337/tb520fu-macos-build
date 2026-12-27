@@ -1,0 +1,49 @@
+Subject: [TB520FU] Start the Lapis firmware console, log-only CDC and authenticated UFS
+Origin-Commit: 4c507c15b5932aa0f6319bbe3704688d684a1dbd
+Upstream-Ref: UniXNU/UniXNU@0c1bac3d51a3009dca1708b15a5198f4b43d057a
+
+Only the explicit Lapis driver target installs these strong references.
+The firmware console does not need a CDC worker. Keep output policy intact
+and only copy bytes going to an active console outside the debugger.
+
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -205,6 +205,9 @@
+ #endif
+ 
+ void * get_user_regs(thread_t);         /* XXX kludge for <machine/thread.h> */
++extern void native_tb520fu_gop_display_start(void);
++extern void tb710fu_cdc_start(void);
++extern void native_source_storage_start(void);
+ void IOKitInitializeTime(void);         /* XXX */
+ void IOSleep(unsigned int);             /* XXX */
+ void IOSetImageBoot(void);              /* XXX */
+@@ -696,10 +699,13 @@
+ 	 */
+ 	bsd_init_kprintf("calling IOKitInitializeTime\n");
+ 	IOKitInitializeTime();
++	native_tb520fu_gop_display_start();
++	tb710fu_cdc_start();
+ 
+ 	/* Initialize the file systems. */
+ 	bsd_init_kprintf("calling vfsinit\n");
+ 	vfsinit();
++	native_source_storage_start();
+ 
+ #if CONFIG_PROC_UUID_POLICY
+ 	/* Initial proc_uuid_policy subsystem */
+diff --git a/osfmk/console/serial_console.c b/osfmk/console/serial_console.c
+--- a/osfmk/console/serial_console.c
++++ b/osfmk/console/serial_console.c
+@@ -260,6 +260,10 @@
+ 		_cnputc('\r', poll);
+ 	}
+ 
++	if (!in_debugger && !disableConsoleOutput) {
++		extern void tb710fu_cdc_log_tap_putc(char);
++		tb710fu_cdc_log_tap_putc(c);
++	}
+ 	cons_ops[idx].putc(c, poll);
+ }
+ 

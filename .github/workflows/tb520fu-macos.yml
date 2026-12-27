@@ -84,6 +84,17 @@ jobs:
         env:
           BUILD_TARGET: ${{ inputs.target }}
         run: bash ci/kernel_objects.sh "$RUNNER_TEMP/native" "$BUILD_TARGET"
+      - name: Publish reviewed TB520FU driver objects
+        if: success() && inputs.target == 'drivers'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: tb520fu-drivers-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/native/public-drivers/libTB520FUDrivers.a
+            ${{ runner.temp }}/native/public-drivers/LICENSE.txt
+            ${{ runner.temp }}/native/public-drivers/build-receipt.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Report the verified stage
         if: always()
         shell: bash
