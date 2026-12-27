@@ -80,7 +80,9 @@ def image_info(path):
 
 def build(work,recipient):
     from lapis_geometry import IDENTITY,geometry_spec
+    from lapis_kpi import KPI_ID,EXPORTS,spec
     geometry_spec()
+    spec()
     inputs=json.loads((work/'native-inputs.json').read_bytes())
     drivers=json.loads((work/'native-drivers.json').read_bytes())
     obj=json.loads((work/'kernel-objects.json').read_bytes())
@@ -88,6 +90,7 @@ def build(work,recipient):
             and inputs['patches']['board:lapis-link']==digest(ROOT/'manifests/lapis-link.lock.json')
             and inputs['patches']['board:lapis-loader-memory']==digest(ROOT/'manifests/lapis-loader-memory.lock.json')
             and inputs['patches']['board:lapis-geometry']==IDENTITY
+            and inputs['patches']['board:lapis-vfs-net']==KPI_ID
             and len(drivers['objects'])==29 and drivers['first_boot_archives']==ARCHIVES
             and drivers['driver_entry_points_resolved'] and not drivers['failed']
             and drivers['source_commit']==os.environ['GITHUB_SHA']
@@ -103,6 +106,10 @@ def build(work,recipient):
     info=image_info(native)
     rawinfo=image_info(raw)
     require(info['uuid']==rawinfo['uuid'],'Kernel and profile artifact differ')
+    for kernel in [native,raw]:
+        symbols=subprocess.check_output(['xcrun','nm','-gUj',kernel],text=True).splitlines()
+        require(all(symbols.count(n)==1 for n in EXPORTS),'Missing or duplicate VFS or DLIL definition')
+    print('Verified VFS / DLIL definitions:',len(EXPORTS),flush=True)
     print('Native arm64e kernel',info['bytes'],'bytes,',info['symbols'],'symbols,',
           len(info['definitions']),'required definitions. Undefined:',info['undefined'],flush=True)
     files={'native.macho':native,'native.noctf':raw,

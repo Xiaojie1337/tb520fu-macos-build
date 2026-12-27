@@ -1,0 +1,203 @@
+Subject: [TB520FU] lapis vfs net
+Origin-Commit: 0c1bac3d51a3009dca1708b15a5198f4b43d057a
+Upstream-Ref: UniXNU/UniXNU@0c1bac3d51a3009dca1708b15a5198f4b43d057a Darwin 26 KPI and macOS 27.3 profile
+
+diff --git a/bsd/vfs/vfs_cluster.c b/bsd/vfs/vfs_cluster.c
+--- a/bsd/vfs/vfs_cluster.c
++++ b/bsd/vfs/vfs_cluster.c
+@@ -3926,7 +3926,7 @@
+ 	start = trunc_page_64(offset);
+ 	last = round_page_64(end);
+ 	while (start < last) {
+-		chunk = MIN(start + (off_t)CLUSTER_UPDATE_RANGE_CHUNK, last);
++		chunk = start + MIN((off_t)CLUSTER_UPDATE_RANGE_CHUNK, last - start);
+ 		error = callback(vp, offset, length, filesize, start, chunk, callback_arg);
+ 		if (error) {
+ 			return error;
+diff --git a/bsd/sys/proc_internal.h b/bsd/sys/proc_internal.h
+--- a/bsd/sys/proc_internal.h
++++ b/bsd/sys/proc_internal.h
+@@ -603,6 +603,7 @@
+ #define P_VFS_IOPOLICY_SUPPORT_LONG_PATHS               0x1000
+ #define P_VFS_IOPOLICY_ENTITLED_RESERVE_ACCESS          0x2000
+ #define P_VFS_IOPOLICY_MATERIALIZE_DATALESS_FILES_ORIG  0x4000 /* preserves original at-launch policy */
++#define P_VFS_IOPOLICY_STRICT_CONTENT_PROTECTION        0x8000
+ 
+ #define P_VFS_IOPOLICY_INHERITED_MASK                   \
+ 	(P_VFS_IOPOLICY_FORCE_HFS_CASE_SENSITIVITY | \
+diff --git a/bsd/sys/mount.h b/bsd/sys/mount.h
+--- a/bsd/sys/mount.h
++++ b/bsd/sys/mount.h
+@@ -1358,6 +1358,8 @@
+ boolean_t vfs_context_can_break_leases(vfs_context_t);
+ boolean_t vfs_context_skip_mtime_update(vfs_context_t ctx);
+ boolean_t vfs_context_allow_entitled_reserve_access(vfs_context_t ctx);
++boolean_t vfs_context_ignores_content_protection(vfs_context_t ctx);
++boolean_t vfs_context_is_strict_content_protection(vfs_context_t ctx);
+ void    vfs_setmntsystem(mount_t mp);
+ void    vfs_setmntsystemdata(mount_t mp);
+ void    vfs_setmntswap(mount_t mp);
+diff --git a/bsd/sys/vnode_internal.h b/bsd/sys/vnode_internal.h
+--- a/bsd/sys/vnode_internal.h
++++ b/bsd/sys/vnode_internal.h
+@@ -423,6 +423,7 @@
+  * A list of all the operation descs.
+  */
+ extern struct vnodeop_desc *vnodeop_descs[];
++extern const char *vnodeop_desc_name(struct vnodeop_desc *desc);
+ 
+ 
+ /*
+diff --git a/bsd/vfs/kpi_vfs.c b/bsd/vfs/kpi_vfs.c
+--- a/bsd/vfs/kpi_vfs.c
++++ b/bsd/vfs/kpi_vfs.c
+@@ -1442,6 +1442,28 @@
+ 	return false;
+ }
+ 
++boolean_t
++vfs_context_ignores_content_protection(vfs_context_t ctx)
++{
++	proc_t p = vfs_context_proc(ctx);
++
++	return p && (os_atomic_load(&p->p_vfs_iopolicy, relaxed) & P_VFS_IOPOLICY_IGNORE_CONTENT_PROTECTION);
++}
++
++boolean_t
++vfs_context_is_strict_content_protection(vfs_context_t ctx)
++{
++	proc_t p = vfs_context_proc(ctx);
++
++	return p && (os_atomic_load(&p->p_vfs_iopolicy, relaxed) & P_VFS_IOPOLICY_STRICT_CONTENT_PROTECTION);
++}
++
++const char *
++vnodeop_desc_name(struct vnodeop_desc *desc)
++{
++	return desc ? desc->vdesc_name : NULL;
++}
++
+ /*
+  * vfs_context_proc
+  *
+diff --git a/config/Private.exports b/config/Private.exports
+--- a/config/Private.exports
++++ b/config/Private.exports
+@@ -1127,6 +1127,9 @@
+ _vfs_context_is_dataless_manipulator
+ _vfs_context_skip_mtime_update
+ _vfs_context_allow_entitled_reserve_access
++_vfs_context_ignores_content_protection
++_vfs_context_is_strict_content_protection
++_vnodeop_desc_name
+ _vfs_setdevvp
+ _vfs_devvp
+ _vfs_get_thread_fs_private
+@@ -1255,6 +1258,8 @@
+ _vnode_cleardirty
+ _vnode_clearfastdevicecandidate
+ _vnode_getname_printable
++_cluster_update_range
++_cluster_update_range_with_callback
+ _vnode_getfromfd
+ _vnode_parent
+ _vnode_getparent_and_name
+diff --git a/config/BSDKernel.exports b/config/BSDKernel.exports
+--- a/config/BSDKernel.exports
++++ b/config/BSDKernel.exports
+@@ -280,6 +280,7 @@
+ _ifnet_set_capabilities_enabled
+ _ifnet_set_eflags
+ _ifnet_set_flags
++_ifnet_enable_synchronous_input
+ _ifnet_set_hdrlen
+ _ifnet_set_link_mib_data
+ _ifnet_set_lladdr
+diff --git a/bsd/net/dlil_var_private.h b/bsd/net/dlil_var_private.h
+--- a/bsd/net/dlil_var_private.h
++++ b/bsd/net/dlil_var_private.h
+@@ -239,7 +239,7 @@
+ 	u_int8_t dl_if_descstorage[IF_DESCSIZE]; /* desc storage */
+ 	u_int8_t dl_if_permanent_ether[ETHER_ADDR_LEN]; /* permanent address */
+ 	u_int8_t dl_if_permanent_ether_is_set;
+-	u_int8_t dl_if_unused;
++	u_int8_t dl_if_sync_rx; /* fixed before DLIL input selection */
+ 	struct dlil_threading_info dl_if_inpstorage; /* input thread storage */
+ 	ctrace_t        dl_if_attach;           /* attach PC stacktrace */
+ 	ctrace_t        dl_if_detach;           /* detach PC stacktrace */
+@@ -401,6 +401,7 @@
+ extern lck_grp_t ifnet_rcv_lock_group;
+ extern lck_mtx_t dlil_thread_sync_lock;
+ 
++extern errno_t ifnet_enable_synchronous_input(ifnet_t ifp);
+ extern void dlil_if_lock(void);
+ 
+ extern void dlil_if_unlock(void);
+diff --git a/bsd/net/kpi_interface.c b/bsd/net/kpi_interface.c
+--- a/bsd/net/kpi_interface.c
++++ b/bsd/net/kpi_interface.c
+@@ -44,6 +44,7 @@
+ #include <net/if_var.h>
+ #include <net/if_dl.h>
+ #include <net/dlil.h>
++#include <net/dlil_var_private.h>
+ #include <net/if_types.h>
+ #include <net/if_dl.h>
+ #include <net/if_arp.h>
+@@ -553,6 +554,7 @@
+ 		 * Set embryonic flag; this will be cleared
+ 		 * later when it is fully attached.
+ 		 */
++		((struct dlil_ifnet *)ifp)->dl_if_sync_rx = 0;
+ 		ifp->if_refflags = IFRF_EMBRYONIC;
+ 
+ 		/*
+diff --git a/bsd/net/dlil_input.c b/bsd/net/dlil_input.c
+--- a/bsd/net/dlil_input.c
++++ b/bsd/net/dlil_input.c
+@@ -111,7 +111,8 @@
+ 		VERIFY(inp != dlil_main_input_thread);
+ 		inp->dlth_name = tsnprintf(inp->dlth_name_storage, sizeof(inp->dlth_name_storage),
+ 		    "%s_input_poll", if_name(ifp));
+-	} else if (net_async || (ifp->if_xflags & IFXF_LEGACY)) {
++	} else if ((net_async && !((struct dlil_ifnet *)ifp)->dl_if_sync_rx) ||
++	    (ifp->if_xflags & IFXF_LEGACY)) {
+ 		/*
+ 		 * Asynchronous strategy.
+ 		 */
+diff --git a/bsd/net/dlil.c b/bsd/net/dlil.c
+--- a/bsd/net/dlil.c
++++ b/bsd/net/dlil.c
+@@ -4854,6 +4854,32 @@
+ 	}
+ }
+ 
++/* Opt into the existing netif synchronous queue before attach. */
++errno_t
++ifnet_enable_synchronous_input(ifnet_t ifp)
++{
++	errno_t error = 0;
++
++	if (ifp == NULL) {
++		return EINVAL;
++	}
++	dlil_if_lock();
++	ifnet_lock_exclusive(ifp);
++	lck_mtx_lock_spin(&ifp->if_ref_lock);
++	if (ifp->if_refflags != IFRF_EMBRYONIC || ifp->if_inp != NULL) {
++		error = EBUSY;
++	} else if (ifp->if_family == IFNET_FAMILY_LOOPBACK ||
++	    (ifp->if_xflags & IFXF_LEGACY) || (ifp->if_eflags & IFEF_RXPOLL)) {
++		error = EOPNOTSUPP;
++	} else {
++		((struct dlil_ifnet *)ifp)->dl_if_sync_rx = 1;
++	}
++	lck_mtx_unlock(&ifp->if_ref_lock);
++	ifnet_lock_done(ifp);
++	dlil_if_unlock();
++	return error;
++}
++
+ errno_t
+ ifnet_attach(ifnet_t ifp, const struct sockaddr_dl *ll_addr)
+ {

@@ -1,0 +1,72 @@
+{
+  "target": "TB520FU_PRC",
+  "source": "0c1bac3d51a3009dca1708b15a5198f4b43d057a",
+  "upstream": {
+    "patches/xnu-12377/darwin26-kpi.patch": "ff00540665aadcf36caa3a42c81f6b2456d710171caf49a43146ceb42dd609a3",
+    "profiles/os/macos-27.3-26C5035r/patches/xnu-12377/macos-darwin26-kpi.patch": "329377813816cefb7546b7e3f79933dffe24ea5e75a4f4df569453137ee01781"
+  },
+  "include": {
+    "bsd/sys/ubc.h": [
+      "d294d2c3c61eb1291d580bbef377c8d1962587fdbea81a79019762915419780d",
+      "7c56b049b6e9c67385947f731faf78113b39b68643efef11b1f81af76526b806"
+    ],
+    "bsd/vfs/vfs_cluster.c": [
+      "ce739182a63b477d3a1a8e8d9280dbf1344313031839f18e6bf0440bfa047426",
+      "5b7b27c818a83723e1d8bda7b889133b9eae1126dc51a0cc9928d2759a7396ae"
+    ]
+  },
+  "board": {
+    "file": "patches/xnu/core/0008-lapis-vfs-net.patch",
+    "sha256": "f5d603461c808edcb0797a04ba9dd5c2c8c6688fdbbb903494845bbbf442cb1b"
+  },
+  "files": {
+    "bsd/sys/ubc.h": [
+      "d294d2c3c61eb1291d580bbef377c8d1962587fdbea81a79019762915419780d",
+      "7c56b049b6e9c67385947f731faf78113b39b68643efef11b1f81af76526b806"
+    ],
+    "bsd/vfs/vfs_cluster.c": [
+      "ce739182a63b477d3a1a8e8d9280dbf1344313031839f18e6bf0440bfa047426",
+      "4d6e813ae332799db7e5e9a66fa450946b0dbb3d1da3a8f991482b2902b8b8ef"
+    ],
+    "bsd/vfs/kpi_vfs.c": [
+      "22d62354690b558e060445f845069fd0379bed661b031bc4057f7b0a41eae356",
+      "fd85262667af6d67c9f863c5fc1769d2ec093ee10760c4ee4a521818e516465f"
+    ],
+    "bsd/sys/mount.h": [
+      "278cf3c858babbe4fa4871818823cff33f122b8a132ef165e6937dbc4db855de",
+      "32cfa2f797d6bda3ba841d5614cff6eadda550197fe80c202cd0cdfc29110192"
+    ],
+    "bsd/sys/proc_internal.h": [
+      "ce91da98eee5a61856756781c2738a23278d7ac285fe85febca77def961d80af",
+      "ad4ab81dd707e2d61477bec5bf88843e328abb04e2901746d27f239d81ade0b5"
+    ],
+    "bsd/sys/vnode_internal.h": [
+      "068d72e791caad22a9ff5a657219fe526e7554e64dff35cfce9d4f4451c55e9c",
+      "37921d48cbb64fdf432ae24fb0e0747ed27cad29e52a8cc3883f1b25d6996740"
+    ],
+    "bsd/net/dlil.c": [
+      "55957541a5bb25c00f1e727886a3014e6dbd5df8c5912c67857e638e97804b3d",
+      "07e377e21855b465c925c91a573a4e46e4435955305c1d84fcd9ac1f779e0049"
+    ],
+    "bsd/net/kpi_interface.c": [
+      "0ceb99b97528ccc3807deec714dc14e567bab5a8b925f094ab5528193d50611b",
+      "8fe728a7daff02862b4bfc5fed0b5c09c8c2c76aef16f48eba1fc55c7480cb93"
+    ],
+    "bsd/net/dlil_var_private.h": [
+      "86ce389ece919267275b9bd58a32342e23ff4974753fbe0588b6cbde78aac6ac",
+      "3dd5f6842d3b6435a50f5a847fa0619ddcb08eaa90c3a16e0df5ee7b52f67486"
+    ],
+    "bsd/net/dlil_input.c": [
+      "e84081f624f3e16eb798403526bb472567a4f799a31baeac71d79b90fa523781",
+      "f8f03b108fba64660c18c4b328c1e8b93601ba93c6c386ca7611aba50e6e59d2"
+    ],
+    "config/BSDKernel.exports": [
+      "4902d52f00fe79e6cbeb3bb499e3eab6979f40274e74bb3bc328b609d9863540",
+      "901c91e94867f37699cb957a37e1ec20ea7f0d887f277de6a1af6cb0b75b3e5b"
+    ],
+    "config/Private.exports": [
+      "3d472160d880bd62b8d5c0180b48fc74da5576e66c92dee68fe744633a0e0ee2",
+      "05f69dc1a328d28998daa7328cf6fdc09d87477e74996fc43957cdc00a9d03b1"
+    ]
+  }
+}
