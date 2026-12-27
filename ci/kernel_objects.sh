@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# TB520FU kernel compile pass. The first link lacks the external archives by design.
+set -euo pipefail
+work="$(cd "${1:?Supply a prepared kernel workspace}" && pwd)"
+cd "$work/UniXNU"
+test -s "$work/native-inputs.json"
+export UNIXNU_XNU_ARCH=arm64e UNIXNU_IOS_VERSION=27.0 UNIXNU_XNU_TARGET=macosx
+export UNIXNU_XNU_DARWIN=25.5.0 UNIXNU_XNU_VERSION=12377.121.6
+export UNIXNU_XNU_COMMIT=ac9718fb1af618d5ce8678d0dc6e8a58f252216f
+export UNIXNU_DRIVERKIT_TAG=xnu-12377.121.6 UNIXNU_TRUSTCACHE_TAG=xnu-8796.101.5
+export UNIXNU_LIBPTHREAD_COMMIT=1f4f5265b319111142f1bf3a27d4484ef5a98314
+export UNIXNU_IOSTORAGEFAMILY_COMMIT=7edb88fbae296fb7c8ce2f64e115e116e566d51c
+export UNIXNU_PATCH_LIST="$work/native-inputs.json" UNIXNU_GENERATED_DIR="$PWD/build/generated"
+mkdir -p "$UNIXNU_GENERATED_DIR"
+export XNU_BOOTSTRAP=1 XNU_BOOT_PROGRESS=0 ZERO_AR_DATE=1
+export XNU_ARM_DT_PLATFORM=1 XNU_ARMCPU=1 XNU_NATIVE_ARCH_TIMER=1 XNU_NATIVE_PAN=1
+export XNU_SOURCE_CORECRYPTO14=1 XNU_SOURCE_PTHREAD=1 XNU_CRYPTO_BOOTSTRAP=source
+export XNU_KERNEL_CHAINED_FIXUPS=1
+export JOBS="${JOBS:-3}"
+export PYTHONPATH="$PWD/scripts"
+if [ "$(uname -s)" = Linux ]; then
+    eval "$(python3 - <<'PY'
+from pathlib import Path
+from types import SimpleNamespace
+import shlex
+from unixnu.kernel import linux_env
+env = linux_env(SimpleNamespace(tree=Path.cwd()))
+for k,v in env.items():
+    if k not in ('DARWIN_TRIPLE', 'CROSS_EXTRA_FLAGS', 'UNIXNU_SDK_VERSION'):
+        print('export ' + k + '=' + shlex.quote(v))
+PY
+)"
+    export DARWIN_TRIPLE=arm64e-apple-ios27.0 UNIXNU_SDK_VERSION=27.0
+    unset CROSS_EXTRA_FLAGS
+fi
+# Preserve the compiler result and diagnostics. A failed object is never treated as a kernel.
+export MAKEFLAGS=-k
+code=0
+bash scripts/build-xnu-4k-baseline.sh >"$work/kernel-compile.log" 2>&1 || code=$?
+printf 'XNU first pass returned %s\n' "$code"
+python3 - "$work" "$code" <<'PY'
+from pathlib import Path
+import sys,json,re,hashlib,collections
+from kernel_target import check_object
+work=Path(sys.argv[1])
+obj = Path('build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837')
+records = [obj/'iokit/DEVELOPMENT/IOPlatformExpert.cpo',obj/'osfmk/DEVELOPMENT/startup.o',
+           obj/'osfmk/DEVELOPMENT/prng_random.o']
+log = (work/'kernel-compile.log').read_text(errors='replace')
+errors = [s for s in log.splitlines() if re.search(r'\b(fatal )?error:|No rule to make|command not found|No such file or directory|Undefined symbols',s)]
+def public(line):
+    return re.sub(r'/(?:Users|private|home)/[^\s:]+/', '<work>/', line)[:260]
+counts=collections.Counter()
+for f in obj.rglob('*'):
+    if f.suffix in ('.o','.cpo') and f.is_file():
+        counts[f.relative_to(obj).parts[0]]+=1
+report=dict(target='tb520fu',stage='kernel-objects',make_exit=int(sys.argv[2]),objects=dict(counts),
+            selected={},kernel_linked=False,prelinked=False,flashable=False)
+for p in records:
+    if p.is_file() and Path(str(p)+'.json').is_file():
+        data = p.read_bytes()
+        check_object(data, str(p))
+        report['selected'][p.name]=hashlib.sha256(data).hexdigest()
+(work/'kernel-objects.json').write_text(json.dumps(report,indent=2)+'\n')
+print(json.dumps(report))
+if errors:
+    print('\n'.join(public(s) for s in errors[:20]))
+if len(report['selected']) != len(records):
+    print('\n'.join(public(s) for s in log.splitlines()[-10:]))
+    raise SystemExit('The required TB520FU driver compilation records are incomplete')
+PY
+python3 scripts/build-arm-driver.py ArmDTPlatform
+python3 scripts/build-arm-driver.py ArmCpu
+python3 scripts/build-libpthread-kernel.py
+if grep -Eq '(fatal )?error:|No rule to make' "$work/kernel-compile.log"; then
+    echo "Some kernel compilation units failed. The component test is not a kernel link."
+    exit 1
+fi

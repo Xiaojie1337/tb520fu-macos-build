@@ -10,10 +10,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  headers:
+  objects:
     if: github.repository == 'Xiaojie1337/tb520fu-macos-build' && github.ref == 'refs/heads/exp/pl001-tb520fu-board-inputs'
     runs-on: macos-26
-    timeout-minutes: 25
+    timeout-minutes: 45
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
       HOMEBREW_NO_INSTALL_CLEANUP: '1'
@@ -39,8 +39,16 @@ jobs:
           for name in cmake ninja dtc unifdef; do
             if ! command -v "$name" >/dev/null; then brew install "$name"; fi
           done
-      - name: Compile the board interfaces and export XNU headers
-        run: bash ci/macos.sh
+      - name: Check the public TB520FU build inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/native"
+          python3 ci/prepare_native.py --fetch --work "$RUNNER_TEMP/native"
+          python3 tools/verify/platform_check.py --adt-vendor "$RUNNER_TEMP/native/UniXNU" --dtc "$(command -v dtc)" --output build/tb520fu
+      - name: Compile arm64e objects and platform libraries
+        shell: bash
+        run: bash ci/kernel_objects.sh "$RUNNER_TEMP/native"
       - name: Report the verified stage
         if: always()
         shell: bash
@@ -48,6 +56,6 @@ jobs:
           if test -s build/tb520fu/build-receipt.json; then
             cat build/tb520fu/build-receipt.json
           fi
-          if test -s build/tb520fu/headers-receipt.json; then
-            cat build/tb520fu/headers-receipt.json
+          if test -s "$RUNNER_TEMP/native/kernel-objects.json"; then
+            cat "$RUNNER_TEMP/native/kernel-objects.json"
           fi

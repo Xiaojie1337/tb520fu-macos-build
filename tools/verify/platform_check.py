@@ -10,6 +10,8 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
+import plistlib
+import zlib
 from tempfile import TemporaryDirectory
 import tomllib
 
@@ -63,7 +65,7 @@ def decode_adt(data):
     return result
 
 
-def verify_adt(data):
+def verify_adt(data, *, volume_uuid=None):
     nodes = decode_adt(data)
     for path in ('/arm-io', '/arm-io/intc', '/arm-io/timer', '/cpus', '/chosen',
                  '/psci', '/options', '/defaults'):
@@ -82,6 +84,22 @@ def verify_adt(data):
     timer = nodes['/arm-io/timer']
     require(timer[b'interrupt-parent'] == gic[b'phandle'] and
             timer[b'clock-frequency'] == struct.pack('<I', 19200000), 'Unexpected timer binding')
+    require(timer[b'interrupts'] == struct.pack('<12I', 1,13,0xff08, 1,14,0xff08,
+                                               1,11,0xff08, 1,12,0xff08), 'Wrong timer PPIs')
+    chosen = nodes['/chosen']
+    proxy = chosen[b'nvram-proxy-data']
+    require(len(proxy) == 8192 and chosen[b'nvram-bank-size'] == struct.pack('<I', len(proxy))
+            and chosen[b'nvram-bank-count'] == struct.pack('<I', 1)
+            and chosen[b'nvram-current-bank'] == bytes(4)
+            and struct.unpack_from('<I', proxy, 16)[0] == zlib.adler32(proxy[20:]),
+            'Invalid NVRAM proxy')
+    if volume_uuid is not None:
+        matching = chosen[b'root-matching']
+        require(matching.endswith(b'\0') and b'\0' not in matching[:-1], 'Malformed root matching')
+        item = plistlib.loads(b'<plist version="1.0">' + matching[:-1] + b'</plist>')
+        require(item == {'IOProviderClass': 'IOMedia', 'IOPropertyMatch': {'UUID': volume_uuid}}
+                and chosen[b'boot-uuid'] == chosen[b'apfs-preboot-uuid'] == volume_uuid.encode() + b'\0',
+                'Root volume UUID mismatch')
     require(nodes['/psci'][b'method'] == b'smc\0', 'Unexpected PSCI method')
     require(len([p for p in nodes if p.startswith('/cpus/')]) == 8, 'Wrong core count')
     for n, kind in enumerate(['a520'] * 2 + ['a720'] * 5 + ['x4']):
@@ -139,7 +157,7 @@ def run_build(vendor, output, dtc):
         synthetic = temp / 'synthetic.dtb'
         compile_dts(fixture, synthetic)
         adt = devicetree.generate(synthetic, settings)
-        count = verify_adt(adt)
+        count = verify_adt(adt, volume_uuid=settings['root']['os_volume_uuid'])
         (output / 'platform.dtb').write_bytes(board.read_bytes())
     receipt = dict(target=lock['target'], profile=lock['profile'], unixnu=rev,
                    stage='hardware-subset', platform_sha256=sha(output / 'platform.dtb'),

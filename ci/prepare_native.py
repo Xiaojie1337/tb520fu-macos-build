@@ -1,0 +1,159 @@
+"""Stage an immutable set of public inputs for the TB520FU kernel compilation."""
+import argparse
+import hashlib
+import json
+import difflib
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+
+ROOT = Path(__file__).resolve().parents[1]
+LOCK = json.loads((ROOT/'manifests/baseline.lock.json').read_bytes())
+UP = 'UniXNU/UniXNU'
+APPLE = 'apple-oss-distributions/'
+HEADERS = 'aca3beaa3dfbd42498b42c5e5ce20a938e6554e5'  # xnu-8796.101.5
+
+
+def git(folder, *cmd):
+    return subprocess.check_output(['git', '-C', str(folder), *map(str, cmd)], text=True).strip()
+
+
+def require(value, message):
+    if not value:
+        raise ValueError(message)
+
+
+def digest(p):
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+def check_source(folder, commit):
+    require(git(folder, 'rev-parse', 'HEAD') == commit, f'Wrong {folder.name} revision')
+    require(not git(folder, 'status', '--porcelain', '--untracked-files=no', '--ignore-submodules=all'),
+            f'Changed {folder.name} sources')
+
+
+def checkout_if_missing(dest, repository, commit, online):
+    if online and not dest.exists():
+        require(re.fullmatch(r'(?:UniXNU|apple-oss-distributions)/[a-zA-Z0-9_-]+', repository)
+                and re.fullmatch('[0-9a-f]{40}', commit), 'Unrecognized source')
+        dest.mkdir()
+        git(dest, 'init', '-q')
+        git(dest, 'remote', 'add', 'origin', f'https://github.com/{repository}.git')
+        git(dest, 'fetch', '-q', '--depth=1', 'origin', commit)
+        git(dest, 'checkout', '-q', '--detach', 'FETCH_HEAD')
+    check_source(dest, commit)
+
+
+def prepare(work, online):
+    up = work/'UniXNU'
+    checkout_if_missing(up, UP, LOCK['sources'][UP], online)
+    profile_path = f"profiles/os/{LOCK['profile']}/profile.toml"
+    require(digest(up/profile_path) == LOCK['sha256'][profile_path], 'Profile lock mismatch')
+    prof = tomllib.loads((up/profile_path).read_text())
+    feeds = {s['name']:s for s in prof['source']}
+    require(prof['os']['trustcache_tag'] == 'xnu-8796.101.5' and
+            prof['os']['xnu_revision'] == LOCK['sources'][APPLE+'xnu'], 'Unexpected Apple profile')
+    require(prof['os']['arch'] == 'arm64e' and prof['os']['target'] == 'macosx'
+            and prof['os']['ios_version'] == '27.0', 'Unexpected kernel ABI')
+    refs = up/'refer'
+    refs.mkdir(exist_ok=True)
+    sources = {**LOCK['sources'], **{APPLE+n:feeds[n]['commit']
+               for n in ['IOStorageFamily','IOHIDFamily','libpthread']}}
+    for name, rev in sources.items():
+        if name == UP:
+            continue
+        key = name.split('/')[1]
+        if key != 'xnu':
+            require(feeds[key]['commit'] == rev and feeds[key]['git'] == f'https://github.com/{name}.git',
+                    f'Wrong macOS source {key}')
+        original = work/key
+        checkout_if_missing(original, name, rev, online)
+        link = refs/key
+        if not link.exists():
+            link.symlink_to(original, target_is_directory=True)
+        require(link.resolve() == original, 'Conflicting XNU input path')
+    checkout_if_missing(work/'headers8796', APPLE+'xnu', HEADERS, online)
+    modules = ['drivers/ArmCpu', 'drivers/ArmDTPlatform', 'drivers/GopFramebuffer',
+               'drivers/QcomGeniSpi', 'drivers/DarwinBoot', 'kits/XnuPrelink']
+    if online:
+        git(up,'submodule','update','--init','--depth=1','--',*modules)
+    for name in modules:
+        rev = git(up, 'ls-tree', 'HEAD', '--', name).split()[2]
+        check_source(up/name, rev)
+        sources[name] = rev
+    series = 'board/tb520fu/kernel.series'
+    require(digest(ROOT/series) == LOCK['sha256'][series], 'Series hash mismatch')
+    cache = up/'.cache'
+    cache.mkdir(exist_ok=True)
+    xnu = cache/'xnu-work'
+    if xnu.exists():
+        raise RuntimeError('Select a fresh native build root. Rebuilds use the staged tree.')
+    git(up, 'clone', '-q', '--no-hardlinks', refs/'xnu', xnu)
+    patches = {}
+    for row in (ROOT/series).read_text().splitlines():
+        if not row or row.startswith('#'):
+            continue
+        require(re.fullmatch(r'(?:arch|os):[a-z0-9-]+', row) and row not in patches, 'Invalid series')
+        part, name = row.split(':')
+        base = up if part == 'arch' else (up/profile_path).parent
+        path = base/'patches/xnu-12377'/(name+'.patch')
+        print('Applying', row, flush=True)
+        if row == 'arch:native-arm-pan':
+            # The context after this insertion in UniXNU names a separate PAC patch.
+            # Apply the exact PAN insertion to the public board header without that dependency.
+            header = 'pexpert/pexpert/arm64/BCM2837.h'
+            before = (xnu/header).read_text()
+            hunk = path.read_text().splitlines(keepends=True)
+            require([s for s in hunk if s.startswith('diff ')] == [f'diff --git a/{header} b/{header}\n']
+                    and not any(s.startswith('-') and not s.startswith('---') for s in hunk), 'PAN diff changed')
+            add = ''.join(s[1:] for s in hunk if s.startswith('+') and not s.startswith('+++'))
+            anchor = '#define __ARM64_PMAP_SUBPAGE_L1__ 1\n\n'
+            require(len(add.splitlines()) == 5 and before.count(anchor) == 1 and
+                    '__ARM_PAN_AVAILABLE__' in add, 'Missing PAN declaration')
+            after = before.replace(anchor, anchor+add)
+            path2 = cache/'native-arm-pan-context.patch'
+            path2.write_text(''.join(difflib.unified_diff(before.splitlines(True),after.splitlines(True),
+                                                         'a/'+header,'b/'+header)))
+            patches['pan-context'] = digest(path2)
+        else:
+            path2 = path
+        git(xnu, 'apply','--check',path2)
+        git(xnu, 'apply',path2)
+        patches[row] = digest(path)
+    # Feed the standard header preparer the Git blob metadata from the exact local trees.
+    # Materialize only the omitted public TrustCache headers. Never query an unpinned tag.
+    saved = cache/'sources'
+    saved.mkdir(exist_ok=True)
+    for code, prefix, original in [('driverkit-12377.121.6', 'iokit/DriverKit', work/'xnu'),
+            ('driverkit-crypto-12377.121.6', 'iokit/DriverKit/crypto', work/'xnu'),
+            ('trustcache-8796.101.5', 'EXTERNAL_HEADERS/TrustCache', work/'headers8796')]:
+        rows = []
+        for header in sorted((original/prefix).glob('*.h')):
+            rel = header.relative_to(original)
+            blob = git(original,'rev-parse', 'HEAD:'+rel.as_posix())
+            require(git(original,'hash-object',header)==blob, 'Header content mismatch')
+            target = xnu/rel
+            if not target.is_file():
+                require(original.name=='headers8796', 'Missing XNU header')
+                target.parent.mkdir(parents=True,exist_ok=True)
+                shutil.copyfile(header,target)
+            require(digest(target)==digest(header),'Wrong header in source tree')
+            rows.append(dict(name=header.name,sha=blob,type='file'))
+        require(rows, 'Empty header source')
+        (saved/f'xnu-{code}.json').write_text(json.dumps(rows))
+    report = dict(target='tb520fu', stage='native-inputs', sources=sources,
+                  profile=LOCK['profile'], baseline=digest(ROOT/'manifests/baseline.lock.json'),
+                  trustcache_headers=HEADERS, patches=patches, flashable=False)
+    (work/'native-inputs.json').write_text(json.dumps(report,indent=2)+'\n')
+
+
+if __name__ == '__main__':
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('--work',required=True,type=Path)
+    ap.add_argument('--fetch',action='store_true')
+    args=ap.parse_args()
+    prepare(args.work.resolve(strict=True),args.fetch)

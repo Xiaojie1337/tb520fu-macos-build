@@ -1,0 +1,27 @@
+# Generic, audited subset only. Resolved relative to the locked macOS profile and architecture.
+arch:bcm2837-machine-config
+arch:local-availability
+arch:cxx-flag-dependencies
+arch:external-archive-dependencies
+arch:public-entitlements-header
+arch:apple-only-cpu-tunables
+arch:non-apple-cache-monitor
+arch:native-4k-bootstrap-capacity
+arch:native-dt-panic-region
+arch:armvirt-platform-personality
+arch:zzx-pmap-sync-64bit-pa
+arch:kernel-sdk-root
+arch:source-machine-layer
+arch:native-at-par-sync
+arch:public-entitlements-v2-header
+arch:no-apple-cpu-counters
+arch:apple-only-core-type
+arch:optional-kernel-support-archive
+arch:source-corecrypto14-bootstrap
+arch:source-pthread-bootstrap
+arch:native-arm-pan
+arch:native-4k-user-abi
+arch:arm64e-threaded-starts
+arch:native-4k-block-split
+os:macos-machine-config
+os:macos-target-kernel
