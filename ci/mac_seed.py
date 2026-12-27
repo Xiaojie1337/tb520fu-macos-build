@@ -21,7 +21,8 @@ from types import SimpleNamespace
 from check_apple_images import load_inputs, require
 
 VOLUME = '6DC115A8-9853-477B-B0F0-AE840C9E7961'
-GIB = 3
+GIB = 3  # original offline, volatile fixture
+INSTALL_GIB = 192  # 256 GB model with a dedicated unixnu partition
 DARB = '5243c68ec332a227fe3680cd5da6d5a0e127035c'
 PINS = {
     'scripts/make-macos-data-seed.py':'955c0c64d1dbec472c5505da5233336e6bdc90e2bfcf2b83acf75dce0efd3155',
@@ -70,7 +71,8 @@ def encrypt(tool,recipient,src,out):
                 'Unexpected envelope format')
 
 
-def build(tree,work,recipient):
+def build(tree,work,recipient,gib=INSTALL_GIB):
+    require(gib in (GIB, INSTALL_GIB), 'Use a reviewed Data profile')
     require(sys.platform=='darwin' and platform.machine()=='x86_64','Need the selected macOS runner')
     require(re.fullmatch('age1[a-z0-9]{58}',recipient),'Missing public recipient')
     profile,lock=load_inputs(tree)
@@ -118,7 +120,7 @@ def build(tree,work,recipient):
         print('Pristine system volume verified. Preparing first-install Data.',flush=True)
         seed=d/'data.dbr'
         result=subprocess.run(['/usr/bin/sudo','-n',sys.executable,'-B',tree/'scripts/make-macos-data-seed.py',
-                               disk,seed,'--gib',str(GIB),'--volume-uuid',VOLUME],
+                               disk,seed,'--gib',str(gib),'--volume-uuid',VOLUME],
                               timeout=1350,capture_output=True)
         if result.returncode:
             output=(result.stdout+result.stderr).lower()
@@ -128,7 +130,8 @@ def build(tree,work,recipient):
             print('Data stage failed:',[s for s in stages if s.encode() in output],result.returncode)
             raise ValueError('Data template creation failed')
         info,head=packed.inspect(seed)
-        require(info['packed'] and info['bytes']==GIB<<30 and head[32:36]==b'NXSB','Invalid Data container')
+        require(info['packed'] and info['bytes']==gib<<30 and head[32:36]==b'NXSB','Invalid Data container')
+        print('Data capacity in GiB:',gib,'packed bytes:',seed.stat().st_size,flush=True)
         audit=dict(target='TB520FU_PRC',commit=os.environ['GITHUB_SHA'],run=int(os.environ['GITHUB_RUN_ID']),
                    profile=lock['profile'],source_sha256=profile['root']['os_image_sha256'],volume_uuid=VOLUME,
                    packed=info,personalized=False,skip_setup=False,hardware_verified=False)
@@ -145,10 +148,11 @@ def build(tree,work,recipient):
 if __name__=='__main__':
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--tree',type=Path,required=True)
+    ap.add_argument('--gib', type=int, choices=(GIB, INSTALL_GIB), default=INSTALL_GIB)
     args=ap.parse_args()
     try:
         build(args.tree.resolve(strict=True),Path(os.environ['RUNNER_TEMP']).resolve(strict=True),
-              os.environ.pop('DATA_RECIPIENT'))
+              os.environ.pop('DATA_RECIPIENT'),args.gib)
     except Exception as error:
         frames=__import__('traceback').extract_tb(error.__traceback__)
         print('Stopped at',type(error).__name__,[(Path(f.filename).name,f.lineno) for f in frames[-5:]])
