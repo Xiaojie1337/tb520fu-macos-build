@@ -66,6 +66,10 @@ def replay(src, peripheral):
     test('geni-spi',['gcc','-std=gnu11',*flags,src/'geni/Test/geni-spi.c',src/'geni/GeniSpi.c'])
     test('lapis-pins',['gcc','-std=gnu11',*flags,ROOT/'tests/lapis_pins.c'])
     test('lapis-bus',['gcc','-std=gnu11',*flags,ROOT/'tests/lapis_bus.c'])
+    test('lapis-power',['g++','-std=c++17',*flags,'-I',src/'ufs',ROOT/'tests/lapis_power.cpp'])
+    check(tests['lapis-power']['lines']==[
+        'PASS UFS qualification: 211 valid, 111 refused, no HCI reads when power fails'],
+        'Incomplete UFS power and queue checks')
     for f in ('SmmuTakeover','RootCommands','RootLayout'):
         test(f,['g++','-std=c++17',*flags,'-Wno-unused-function','-Wno-unused-variable',
                 src/('ufs/tests/'+f+'.cpp'),'-lcrypto'])
@@ -148,7 +152,8 @@ def main():
         report=dict(target='TB520FU_PRC',stage='freestanding-drivers',adt_sha256=adt,
                     firmware_lock_sha256=fw,origins=base,tests=tests,**result,
                     board_sources={p.name:sha(p) for p in sorted(BOARD.iterdir()) if p.is_file()},
-                    test_sources={p.name:sha(p) for p in sorted((ROOT/'tests').glob('lapis*.c'))},
+                    test_sources={p.name:sha(p) for p in sorted((ROOT/'tests').glob('lapis*.c'))+
+                                  [ROOT/'tests/lapis_power.cpp']},
                     recipe_sha256=sha(Path(__file__)),ufs_host_only=True,cdc_platform_linked=False,
                     xnu_linked=False,prelinked=False,hardware_verified=False,flashable=False)
         (dest/'build-receipt.json').write_text(json.dumps(report,indent=2)+'\n')

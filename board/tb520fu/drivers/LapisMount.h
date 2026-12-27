@@ -15,6 +15,7 @@ extern int native_verified_block_volume_device(const char *, dev_t *, char *, si
 extern int native_verified_block_manifest_sha384(dev_t, const char *, uint8_t *);
 extern int native_ram_block_volume_seed(const char *, dev_t *, char *, size_t,
     uint64_t *, uint64_t *, uint8_t *);
+extern unsigned native_ufs_store_gpt_check(void);
 extern void IOSleep(unsigned int);
 
 enum lapis_role { LAPIS_OS, LAPIS_SYSTEM, LAPIS_APP, LAPIS_DATA, LAPIS_COUNT };
@@ -61,11 +62,23 @@ lapis_device_name(const char *path, size_t cap)
 static __attribute__((noinline)) int
 lapis_resolve(enum lapis_role role, struct lapis_media *volume)
 {
+	if (!volume) {
+		return EINVAL;
+	}
+	*volume = (struct lapis_media){ .device = NODEV };
+	if ((unsigned)role >= LAPIS_COUNT) {
+		return EINVAL;
+	}
 	const char *uuid = lapis_volume_uuid[role];
 	struct lapis_media m = { .device = NODEV };
 	if (role == LAPIS_DATA) {
 		uint64_t address = 0, length = 0;
 		uint8_t seed[32] = {0};
+		/* Check the live primary and backup tables even for a resumed store.
+		 * Never retry an I/O failure as a late IOMedia publication. */
+		if (native_ufs_store_gpt_check() != 0) {
+			return EIO;
+		}
 		if (!native_ram_block_volume_seed(uuid, &m.device, m.path, sizeof(m.path),
 		    &address, &length, seed)) {
 			return ENODEV;
@@ -407,11 +420,29 @@ lapis_prepare_volumes(proc_t p, user_addr_t scratch)
 {
 	struct lapis_boot b = { .process = p, .scratch = scratch, .context = vfs_context_current() };
 	vnode_t base = NULLVP, system = NULLVP, data = NULLVP, app = NULLVP;
-	const char *stage = "media";
+	const char *stage = "init identity";
 	int error = 0;
+	unsigned waits = 0;
+	/* Preflight the same Boolean entitlement required by bindfs_mount.
+	 * Keep the independent syscall checks at every actual mount. */
+	if (!p || p != initproc || p != current_proc() || proc_pid(p) != 1 ||
+	    !b.context || vfs_context_proc(b.context) != p) {
+		error = EPERM;
+		goto done;
+	}
+	stage = "AMFI registration";
+	if (!amfi || !amfi->OSEntitlements.queryEntitlementBooleanWithProc) {
+		error = ENXIO;
+		goto done;
+	}
+	stage = "bindfs authorization";
+	if (!IOCurrentTaskHasEntitlement("com.apple.private.bindfs-allow")) {
+		error = EPERM;
+		goto done;
+	}
+	stage = "media";
 	/* The APFS children of the other containers may publish after root.
 	 * Share one finite wait across them and never retry a digest mismatch. */
-	unsigned waits = 0;
 	for (unsigned i = 0; i < LAPIS_COUNT; ++i) {
 		for (;;) {
 			error = lapis_resolve((enum lapis_role)i, &b.media[i]);

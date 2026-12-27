@@ -3,7 +3,7 @@ import json,shutil,subprocess
 from lapis_kpi import ROOT,check,sha
 from lapis_driverkit import IDENTITY as KIT,kit_spec
 
-MOUNT_ID='c16ab01af5324097d7b57df7db64a005df16a91d40d3a7f148b72646491c1bd3'
+MOUNT_ID='cfc193d68f2d8fc81d04aaf9b487439f2055fdd4866c37dcc0ab4bcdb79d2312'
 BOARD=ROOT/'board/tb520fu/drivers'
 
 def volumes():
@@ -56,9 +56,11 @@ def inspect_kernel(path):
     cfg=volumes()['binding']
     from lapis_mount_binary import scan
     data=path.read_bytes()
-    scan(data,cfg,guarded=False)
+    scan(data,cfg,guarded=True)
     check(all((name+'\0').encode() in data for name in cfg['uuids']) and
           b'Lapis APFS: launch prerequisites failed, errno %d' in data and
+          b'com.apple.private.bindfs-allow\0' in data and b'AMFI registration\0' in data and
+          b'bindfs authorization\0' in data and
           b'_lapis_prepare_volumes\0' in data and b'_lapis_resolve\0' in data and
           b'_lapis_mount_apfs\0' in data and b'_lapis_link_data\0' in data and
           b'/System/Volumes/Preboot/Cryptexes/App\0' in data,'Missing startup operations')

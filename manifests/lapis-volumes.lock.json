@@ -63,7 +63,7 @@
     "bsd/vfs/vfs_syscalls.c": "2afde0b6ab2480414e740a139c5ed15608774af20dde8e5ad23652b9690b0b7d"
   },
   "headers": {
-    "LapisMount.h": "0fa33e5b4d679d8d5ae7e17f7bc8180ba6589d3dfec8c8920b933e37bdf7513e",
+    "LapisMount.h": "4f76ae71874b0c85592b22b98093196619696dfdbcc8a49524c9bda840186d79",
     "LapisVolumePins.h": "da2977f6ba170d394fd7a38f212785b4d99195706da3ed9f50d0d55f42e2884f"
   },
   "binding": {

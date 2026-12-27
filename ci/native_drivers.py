@@ -213,7 +213,7 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
     storage_flags=['-DNATIVE_UFS_SOURCE_API=1','-DNATIVE_VERIFIED_BLOCK=1',
                    '-DNATIVE_VERIFIED_BLOCK_MULTI_POLICY=1','-DNATIVE_VERIFIED_POLICY_HANDOFF=1',
                    '-DTB710FU_UFS_NO_BOOT_OBSERVER=1']
-    ram=stage_store.persistent_driver(up,dest)
+    ram=stage_store.persistent_driver(up,dest,package/'SourceRootBinding.cpp')
     report['persistent']=stage_store.evidence(ram,src/'ufs/NativeUfs.cpp')
     storage_inc.append(up/'drivers/RamBlock')
     groups={

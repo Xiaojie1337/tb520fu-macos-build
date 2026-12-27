@@ -12,14 +12,16 @@ UPSTREAM = {
 HEADERS = {
     'LapisStore.h': '98db0ea8fb334e2e5b67d517b8c516d8c1fa3ce3dcde6d9c55b39a98ec803678',
     'LapisPower.h': 'bc37f905dc370aaa51d6fe98025f4c075f330c1bdd360372f91cb60eb5a9ac32',
+    'LapisDataBinding.h': 'ccef9fffc0d0a27b37eddf0bfcdea85528ccf2b68224cb263074ed5bc09d0f23',
     'LapisGpt.h': 'd0543e21584c62f7002709f9f95e37eaae11560189684b9c0068ec4d4398fe29',
 }
 VOLUME='6DC115A8-9853-477B-B0F0-AE840C9E7961'
 SEED_ID='af63a57452a0955c38dc9d1bc02ce6b975c788d76b1d4925918b41d1ce8cc348'
 ROOT_HEADER='d93a00b589d64b7e0757aa40288aaa927a5364382ec5a0dd08faa3629d9a7d8b'
 PROFILE='TB520FU_PRC-256GB-unixnu-192GiB-v1'
-RAM_SOURCE='c80308358edc267bbe780c11480627753a428eeae6e54999d675b7271bcd66b4'
-UFS_SOURCE='66cd1ac32f98387a81f597bc8782b04c6790ae882ea304f23989c8f8e04fcfbe'
+BINDING='8662f126a4b7940fc887852bb501115325d8b9a5f3486f1e0d7548c5d68bd44d'
+RAM_SOURCE='2bd36e1a4ca5769b0ab485a9180887c7347f44074a94a2f342f0d18890286182'
+UFS_SOURCE='5b98a44785148e2455fc2fab896ced6d8723a4de4992333c1c5ea83f4becee72'
 SYMBOLS={'_native_ufs_store_open','_native_ufs_store_gpt_check','_native_ufs_store_read',
          '_native_ufs_store_write','_native_ufs_store_sync','_native_ram_block_volume_seed',
          '_native_source_root_policies_load','_native_verified_block_volume_device',
@@ -50,11 +52,21 @@ def persistent_ufs(code):
           gStoreGeometry.imageBytes!=lapis::imageBytes) reason = "TB520FU wrong store geometry";
       else if (!hostStoreOpen (first, blocks)) reason = "window refused";''')
     code=once(code,'  if (!gStoreGeometry.valid || !gHost.ready) return 1;', '''  if (!gStoreGeometry.valid || !gHost.ready) return 1;
-  static uint8_t pairScratch[4*4096];
+  // Multiple volumes can be inspected in parallel. No shared scratch and no
+  // lock held across HBA I/O. Reuse the private allocation for the CRC pass.
+  struct LapisScratch {
+    uint8_t *data = static_cast<uint8_t *>(IOMalloc(4*4096));
+    ~LapisScratch() { if (data) IOFree(data,4*4096); }
+  } scratch;
+  if (!scratch.data) return 7;
   auto read = [](uint64_t lba, uint8_t *dst) {
     return hostRead4k(0,lba,1,dst)==kIOReturnSuccess;
   };
-  if (!lapisGptPair(read,pairScratch,gStoreGeometry.headerCrc,gStoreGeometry.entriesCrc)) return 6;''')
+  if (!lapisGptPair(read,scratch.data,gStoreGeometry.headerCrc,gStoreGeometry.entriesCrc)) return 6;''')
+    code=once(code,'  static uint8_t block[4096];\n  if (hostRead4k (0, 1, 1, block)',
+              '  auto *block=scratch.data;\n  if (hostRead4k (0, 1, 1, block)')
+    code=once(code,'  static uint8_t entries[4096 * 4];\n  if (blocks > 4 || hostRead4k',
+              '  auto *entries=scratch.data;\n  if (blocks > 4 || hostRead4k')
     code=once(code,'extern "C" unsigned native_ufs_store_mode (void) { return storeMode (); }',
               '''extern "C" unsigned native_ufs_store_mode (void) { return storeMode (); }
 extern "C" unsigned native_ufs_store_gpt_check (void);''')
@@ -120,7 +132,23 @@ static bool hostBringUp (const char **why)''')
     return code
 
 
-def persistent_driver(up,dest):
+def binding_helpers(source):
+    """Reuse only immutable TB710FU IOMedia lookup code, with no registry-based auth."""
+    check(not source.is_symlink() and sha(source)==BINDING,'Unexpected IOMedia helper source')
+    original=source.read_text()
+    start=original.index('constexpr size_t kUUIDBytes')
+    end=original.index('static bool authenticates(',start)
+    same=original.index('static bool sameIdentity(',end)
+    stop=original.index('static int verifiedVolumeQuery(',same)
+    return ('// Origin-Commit: 4c507c15b5932aa0f6319bbe3704688d684a1dbd\n'
+            '// SourceRootBinding.cpp, shared IOMedia identity helpers.\nnamespace {\n'
+            +original[start:end]+original[same:stop]+
+            'static_assert(kPathBytes == 64, "Unexpected BSD path size");\n'
+            'constexpr char kLapisDataUUID[] = "'+VOLUME+'";\n'
+            '} // namespace\n#include "LapisDataBinding.h"\n\n')
+
+
+def persistent_driver(up,dest,binding):
     verify_headers()
     repo=up/'drivers/RamBlock'
     pin(repo,RAM)
@@ -167,8 +195,37 @@ def persistent_driver(up,dest):
         !__atomic_load_n(&directFailed,__ATOMIC_ACQUIRE) && native_data_persist_state==2 &&
         !native_data_persist_gpt && !native_data_persist_gpt_after && native_data_persist_first_lba==lapis::store &&
         capacity*512==lapis::seedBytes && lapis::validSeed(big.bytes,seedHash);''')
-    code=once(code,'  if (!uuid || strlen(uuid) != 36 || !device || !path || size < 6) return 0;',
-              '  if (!uuid || strlen(uuid) != 36 || strcmp(uuid,"'+VOLUME+'") || !device || !path || size < 6) return 0;')
+    code=once(code,'    if (storeAttached) { IOLockUnlock(gate); return; }',
+              '    if (storeAttached || !available() || isInactive()) { IOLockUnlock(gate); return; }')
+    # The final direct request may arm the flush timer. Stop new admissions
+    # and drain those requests before waiting for the callback outside gate.
+    code=once(code,'  if (flushCall) thread_call_cancel_wait(flushCall);\n  // No new request starts;',
+              '  // No new request starts;')
+    code=once(code,'    if (bitLock && flushMutex && flushRw) flushStore(false);',
+              '    if (flushCall) thread_call_cancel_wait(flushCall);\n'
+              '    if (bitLock && flushMutex && flushRw) flushStore(false);')
+    code=once(code,'  bool online = false;', '''  bool online = false;
+  bool isOnline() const { return __atomic_load_n(&online,__ATOMIC_ACQUIRE); }''')
+    for left,right in [('disk->online && due','disk->isOnline() && due'),
+                       ('return online &&','return isOnline() &&'),('*present = online;', '*present = isOnline();'),
+                       ('if (!online) return','if (!isOnline()) return'),
+                       ('if (!online) {','if (!isOnline()) {'),
+                       ('!--inflight && !online','!--inflight && !isOnline()'),
+                       ('  online = true;', '  __atomic_store_n(&online,true,__ATOMIC_RELEASE);'),
+                       ('    online = false;', '    __atomic_store_n(&online,false,__ATOMIC_RELEASE);')]:
+        code=once(code,left,right)
+    start=code.index('static int selectVolumeSeed(')
+    end=code.index('extern "C" int native_ram_block_volume_device(',start)
+    code=once(code,code[start:end],binding_helpers(binding))
+    code=once(code,'  if(!base || !bytes || !digest)return 0;\n  *base=0;*bytes=0;memset(digest,0,32);',
+              '''  if (!base || !bytes || !digest) {
+    if (device) *device = NODEV;
+    if (path && size) path[0] = 0;
+    if (base) *base=0;
+    if (bytes) *bytes=0;
+    if (digest) memset(digest,0,32);
+    return 0;
+  }''')
     staged=dest/source.name
     check(not staged.exists(),'Refusing to replace a staged RamBlock')
     staged.write_text(code)
@@ -182,7 +239,7 @@ def evidence(ram,ufs):
 
 
 def expected():
-    return dict(profile=PROFILE,driver=RAM_SOURCE,ufs=UFS_SOURCE,headers=HEADERS,upstream=UPSTREAM,
+    return dict(profile=PROFILE,driver=RAM_SOURCE,ufs=UFS_SOURCE,headers=HEADERS,upstream=UPSTREAM,binding=BINDING,
                 seed_identity=SEED_ID,volume=VOLUME,root_header=ROOT_HEADER,logical_bytes=192<<30,
                 first_lba=10289658,window_blocks=50333185,reserve_blocks=262144,
                 reset_allowed=False,hardware_verified=False)
