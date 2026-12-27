@@ -40,7 +40,8 @@ jobs:
         run: python3 ci/check_apple_images.py --tree .upstream
   objects:
     if: (inputs.target == 'objects' || inputs.target == 'drivers') && github.repository == 'Xiaojie1337/tb520fu-macos-build' && github.ref == 'refs/heads/exp/pl001-tb520fu-board-inputs'
-    runs-on: macos-26
+    # The host runs Xcode. Kernel and driver targets remain arm64e.
+    runs-on: macos-26-intel
     timeout-minutes: 45
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
