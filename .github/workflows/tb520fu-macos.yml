@@ -1,6 +1,12 @@
 name: TB520FU macOS build
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: One bounded offline or Apple image compatibility check
+        type: choice
+        options: [apple, objects]
+        default: apple
 
 permissions:
   contents: read
@@ -10,8 +16,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  apple:
+    if: inputs.target == 'apple' && github.repository == 'Xiaojie1337/tb520fu-macos-build' && github.ref == 'refs/heads/exp/pl001-tb520fu-board-inputs'
+    runs-on: macos-26
+    timeout-minutes: 35
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      UNIXNU_IPSW_JOBS: '6'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: UniXNU/UniXNU
+          ref: 0c1bac3d51a3009dca1708b15a5198f4b43d057a
+          path: .upstream
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.12'
+      - name: Check pinned components with native read-only DiskImages
+        run: python3 ci/check_apple_images.py --tree .upstream
   objects:
-    if: github.repository == 'Xiaojie1337/tb520fu-macos-build' && github.ref == 'refs/heads/exp/pl001-tb520fu-board-inputs'
+    if: inputs.target == 'objects' && github.repository == 'Xiaojie1337/tb520fu-macos-build' && github.ref == 'refs/heads/exp/pl001-tb520fu-board-inputs'
     runs-on: macos-26
     timeout-minutes: 45
     env:
