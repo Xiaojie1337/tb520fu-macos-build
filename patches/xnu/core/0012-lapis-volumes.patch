@@ -1,0 +1,60 @@
+TB520FU authenticated APFS mounts before first exec and locked firmlink lookup
+Origin-Commit: 4c507c15b5932aa0f6319bbe3704688d684a1dbd
+Upstream-Ref: UniXNU/UniXNU@0c1bac3d51a3009dca1708b15a5198f4b43d057a
+
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -7918,6 +7918,8 @@
+ 
+ #include <sys/reboot.h>
+ 
++#include "LapisMount.h"
++
+ /*
+  * load_init_program_at_path
+  *
+@@ -8079,8 +8081,14 @@
+ 	exec_log_handle = os_log_create("com.apple.xnu.bsd", "exec");
+ #endif /* DEVELOPMENT || DEBUG */
+ 
+-	(void) mach_vm_allocate_kernel(map, &scratch_addr, map_page_size,
+-	    VM_MAP_KERNEL_FLAGS_ANYWHERE());
++	if (map_page_size < 4096 || mach_vm_allocate_kernel(map, &scratch_addr, map_page_size,
++	    VM_MAP_KERNEL_FLAGS_ANYWHERE()) != KERN_SUCCESS || !scratch_addr) {
++		panic("Lapis APFS: cannot allocate init scratch page");
++	}
++	error = lapis_prepare_volumes(p, (user_addr_t)scratch_addr);
++	if (error) {
++		panic("Lapis APFS: launch prerequisites failed, errno %d", error);
++	}
+ #if CONFIG_MEMORYSTATUS
+ 	(void) memorystatus_init_at_boot_snapshot();
+ #endif /* CONFIG_MEMORYSTATUS */
+--- a/bsd/vfs/vfs_lookup.c
++++ b/bsd/vfs/vfs_lookup.c
+@@ -1173,13 +1173,21 @@
+ 	 * leaves a miss to the file system. APFS resolves firmlinks only within one volume group, so a
+ 	 * firmlink set with vnode_setasfirmlink across devices is followed here too.
+ 	 */
+-	if (dp->v_type == VDIR && dp->v_fmlink != NULLVP && !(dp->v_flag & VFMLINKTARGET) &&
+-	    !(cnp->cn_flags & CN_FIRMLINK_NOFOLLOW)) {
+-		vnode_t target = dp->v_fmlink;
+-		if (target->v_type == VDIR && vnode_getwithref(target) == 0) {
++	if (dp->v_type == VDIR && !(cnp->cn_flags & CN_FIRMLINK_NOFOLLOW)) {
++		vnode_t target = NULLVP;
++		int firmlink_error = vnode_getfirmlink(dp, &target);
++		if (!firmlink_error) {
++			if (!vnode_isdir(target)) {
++				vnode_put(target);
++				error = ENOTDIR;
++				goto out;
++			}
+ 			vnode_put(dp);
+ 			ndp->ni_vp = dp = target;
+ 			ndp->ni_flag |= NAMEI_FIRMLINK_FOLLOWED;
++		} else if (firmlink_error != ENODEV) {
++			error = firmlink_error;
++			goto out;
+ 		}
+ 	}
+ #endif

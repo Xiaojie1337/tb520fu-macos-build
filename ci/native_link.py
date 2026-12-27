@@ -79,7 +79,7 @@ def image_info(path):
 
 
 def build(work,recipient):
-    import lapis_input,lapis_driverkit
+    import lapis_input,lapis_driverkit,lapis_mount
     sys.path.insert(0,str(ROOT/'tools'))
     import stage_store
     lapis_input.spec()
@@ -102,6 +102,7 @@ def build(work,recipient):
             and inputs['patches']['board:lapis-vfs-net']==KPI_ID
             and inputs['patches']['board:lapis-service-abi']==SERVICE_ID
             and inputs['patches']['board:lapis-driverkit']==lapis_driverkit.IDENTITY
+            and inputs['patches']['board:lapis-volumes']==lapis_mount.MOUNT_ID
             and len(drivers['objects'])==29 and drivers['first_boot_archives']==lapis_input.ARCHIVES
             and drivers['input_abi']['manifest']==lapis_input.IDENTITY
             and drivers['input_abi']['hook']==lapis_input.HOOK_ID
@@ -124,6 +125,7 @@ def build(work,recipient):
     for kernel in [native,raw]:
         lapis_input.check_link(kernel)
         stage_store.inspect_binary(kernel)
+        lapis_mount.inspect_kernel(kernel)
         symbols=subprocess.check_output(['xcrun','nm','-gUj',kernel],text=True).splitlines()
         require(all(symbols.count(n)==1 for n in stage_store.SYMBOLS),'Wrong linked storage API')
         require(all(symbols.count(n)==1 for n in EXPORTS),'Missing or duplicate VFS or DLIL definition')

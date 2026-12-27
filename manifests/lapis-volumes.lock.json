@@ -1,0 +1,80 @@
+{
+  "target": "TB520FU_PRC",
+  "source": "0c1bac3d51a3009dca1708b15a5198f4b43d057a",
+  "previous": "9e038419c0937b233ffddc89659e221f476fa1a4f29e1f11bf58849b0c1d5d49",
+  "pre": {
+    "bsd/kern/kern_exec.c": "f6accc2cd743b87ef39fea330c5ba8abd72db9001e0793a6cc44f184e98053c0",
+    "bsd/vfs/vfs_lookup.c": "7060ff859ec9d2938d87d88fc4fd1b560aeaa176ddbb0878e8c244c367eaae53",
+    "bsd/vfs/vfs_attrlist.c": "ac3fe4827e77cd0f98af117e0107e8788723435490b7b4a514d12c666b225fc3",
+    "bsd/vfs/vfs_syscalls.c": "67cfe165523ac4375504241a418d3cebbb46a4a10b77b22c5d590a31ebd0235d"
+  },
+  "steps": [
+    {
+      "path": "patches/xnu-12377/native-union-lower-directory.patch",
+      "sha256": "905c52369f6ff5336323dc729f38d238ba735b607de826f433615ec7aba8d927",
+      "only": "bsd/vfs/vfs_lookup.c",
+      "output": "c48a7f79a1f23fc4f74f0d9d7a35af5d4a880bbcf4be98532f88033e6121a12d"
+    },
+    {
+      "path": "patches/xnu-12377/native-union-getattrlistbulk.patch",
+      "sha256": "2908dcc79ebd0cd657c741f8e1de04dab720eeb12f495da97ab09d0416ee10f8",
+      "only": "bsd/vfs/vfs_attrlist.c",
+      "output": "735c2fe5f55f9cd3cddcd371b9c3afaef02660e7e2a5600c1fc4957a2ae44ca4"
+    },
+    {
+      "path": "patches/xnu-12377/native-union-readdir-eof.patch",
+      "sha256": "764075e4cb2d9905e6e9488cf1ad9d3bb9c958eca06bd454d7de2afc4354e136",
+      "only": "bsd/vfs/vfs_syscalls.c",
+      "output": "b515be4f0dd9c67963a350fdf2dbb14b9fe25bfb16368a0521b8fddff7027942"
+    },
+    {
+      "path": "profiles/os/macos-27.3-26C5035r/patches/xnu-12377/vfs-union-readdir-report.patch",
+      "sha256": "5b2e6c608c0ec541eef22cbbb0bd6e4f3294dd2e97f6134995902429f6126021",
+      "only": "bsd/vfs/vfs_syscalls.c",
+      "output": "2afde0b6ab2480414e740a139c5ed15608774af20dde8e5ad23652b9690b0b7d"
+    },
+    {
+      "path": "profiles/os/macos-27.3-26C5035r/patches/xnu-12377/macos-owner-data-firmlinks.patch",
+      "sha256": "b286c46973a87a78ca297fae195ea173ce707bb38290993d385c76c733f7abda",
+      "only": "bsd/vfs/vfs_lookup.c",
+      "output": "f2da295cab1fe98ee91b7079a85035fc31bc1503256039f599cfe4366bb74eec"
+    }
+  ],
+  "references": {
+    "patches/xnu-12377/offline-owner-systemos-mount.patch": "aa56b25d0daa730c5e1d3da8eb42cd3f76da32366a9c5a32b51c0e3a7a68f64f",
+    "patches/xnu-12377/zzyb-native-cryptex-os-view.patch": "650d5b6da6f20445c9da632e0ab16525de4882728b2274acd1c10dc5f1e7cdd7",
+    "profiles/os/macos-27.3-26C5035r/patches/xnu-12377/macos-hardware-volume.patch": "2045ddb651ac999851f54cb590b2e3cadd4d260a9d93d7faca11b4de8a8a8d6a",
+    "profiles/os/macos-27.3-26C5035r/patches/xnu-12377/macos-vm-volume.patch": "57f4a4a0660486c4475f9588ee1375726fad3f87e4ce4e40db870eb1f7a40d67",
+    "profiles/os/macos-27.3-26C5035r/patches/xnu-12377/macos-app-cryptex.patch": "9d7d516c15e06ff9674ef2a840333f96136eef0bc4abe54cb050e85face9c343",
+    "profiles/os/macos-27.3-26C5035r/profile.toml": "944e77e4b207151ab4b6a20fb174f8d537178eada54884378ace39bc01da2225"
+  },
+  "upstream": {
+    "bsd/kern/kern_exec.c": "f6accc2cd743b87ef39fea330c5ba8abd72db9001e0793a6cc44f184e98053c0",
+    "bsd/vfs/vfs_lookup.c": "f2da295cab1fe98ee91b7079a85035fc31bc1503256039f599cfe4366bb74eec",
+    "bsd/vfs/vfs_attrlist.c": "735c2fe5f55f9cd3cddcd371b9c3afaef02660e7e2a5600c1fc4957a2ae44ca4",
+    "bsd/vfs/vfs_syscalls.c": "2afde0b6ab2480414e740a139c5ed15608774af20dde8e5ad23652b9690b0b7d"
+  },
+  "board": "patches/xnu/core/0012-lapis-volumes.patch",
+  "board_sha256": "25c337110b0394280a168ace5dca599e83818fc73e77d1baa89731802123ef7c",
+  "post": {
+    "bsd/kern/kern_exec.c": "a951895a8d4846d10a8e9b5fc911dc3995ca6258b87ae6d7e6077a553f130934",
+    "bsd/vfs/vfs_lookup.c": "7ab52ac027ce0ed9b5450b3866a28be64a4ab00e7a94656a4c311f6301534640",
+    "bsd/vfs/vfs_attrlist.c": "735c2fe5f55f9cd3cddcd371b9c3afaef02660e7e2a5600c1fc4957a2ae44ca4",
+    "bsd/vfs/vfs_syscalls.c": "2afde0b6ab2480414e740a139c5ed15608774af20dde8e5ad23652b9690b0b7d"
+  },
+  "headers": {
+    "LapisMount.h": "0fa33e5b4d679d8d5ae7e17f7bc8180ba6589d3dfec8c8920b933e37bdf7513e",
+    "LapisVolumePins.h": "da2977f6ba170d394fd7a38f212785b4d99195706da3ed9f50d0d55f42e2884f"
+  },
+  "binding": {
+    "uuids": [
+      "84581E99-85BE-4957-AC53-2947E887B3E4",
+      "6678E466-2F88-4C56-9408-DC7361BAA0BA",
+      "F2AEA010-C8EB-4AF8-92A9-4B90781CD668",
+      "6DC115A8-9853-477B-B0F0-AE840C9E7961"
+    ],
+    "envelopes_sha256": "9914724846746d649aa3912cc1bb5685bd72da6ea2a496a603dd101619341449",
+    "seed": "af63a57452a0955c38dc9d1bc02ce6b975c788d76b1d4925918b41d1ce8cc348",
+    "firmlinks": "bc50f9530f2136668bc8e8327fbe68d548229f10454ce66b06ac87db9726978b"
+  }
+}
