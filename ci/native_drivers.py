@@ -70,6 +70,54 @@ def prepare(work):
     print('Pinned TB520FU driver sources:',len(metadata['sources']),'files')
 
 
+def volatile_driver(up,dest):
+    """Keep RamBlock intact in its checkout. Stage the Lapis-only storage adapter."""
+    repo=up/'drivers/RamBlock'
+    pin(repo,'737f6dae119ef11990e77dc06bcead945098865e')
+    source=repo/'NativeRamBlock.cpp'
+    check(sha(source)=='772d47a069c50c9bf92f6c9292668340e005a61d996651033d9af2b6474b897c'
+          and sha(BOARD/'LapisVolatile.h')=='63c897513f8ef89ab6f1b40ab261ff4d357daf1ce6f6d717305acf5004782feb',
+          'Review RamBlock and volatile handoff source')
+    code=once(source.read_text(),'#include "DirectDisk.h"','#include "DirectDisk.h"\n#include "LapisVolatile.h"')
+    code=once(code,'  uint64_t logical=bytes;', '''
+  // No persistent fallback, only the packed seed explicitly marked ephemeral.
+  if (!packedInput || !&native_ufs_store_mode || native_ufs_store_mode()) return false;
+  IORegistryEntry *chosen=IORegistryEntry::fromPath("/chosen",gIODTPlane);
+  if (!chosen) return false;
+  OSData *property=OSDynamicCast(OSData, chosen->getProperty("ephemeral-storage"));
+  uint32_t ephemeral=0;
+  if (property && property->getLength()==sizeof(ephemeral))
+      memcpy(&ephemeral,property->getBytesNoCopy(),sizeof(ephemeral));
+  chosen->release();
+  if (ephemeral!=1) return false;
+  uint64_t logical=bytes;''')
+    code=once(code,'    if(logical>0x80000000ULL){',
+              '    if(logical!=kLapisLogical)return false;\n    if(logical>0x80000000ULL){')
+    # Ensure the upstream destructor owns even a partially imported seed.
+    code=once(code,'      big.bytes=logical;big.capacity=nonzero;',
+              '      isBig=true;big.bytes=logical;big.capacity=nonzero;')
+    code=once(code,'    memory=nullptr;\n  }else{','''
+    struct Tables {
+      uint8_t **allocateZeroedTable(uint64_t count) {
+        return static_cast<uint8_t **>(IOMallocZero(count*sizeof(uint8_t *)));
+      }
+      void releaseTables(uint64_t *index,uint8_t **page,uint64_t count) {
+        IOFree(index,count*sizeof(uint64_t));
+        IOFree(page,count*sizeof(uint8_t *));
+      }
+    } tables;
+    if (!lapisTakeVolatile(big,sparse,ephemeral,native_ufs_store_mode(),tables)) return false;
+    isBig=false;
+    memory=nullptr;
+  }else{''')
+    code=once(code,'    unsigned mode = &native_ufs_store_mode ? native_ufs_store_mode() : 0;',
+              '''    unsigned mode = &native_ufs_store_mode ? native_ufs_store_mode() : 0;
+    if (mode) { online=false; IOLockUnlock(gate); return; }''')
+    staged=dest/source.name
+    staged.write_text(code)
+    return staged
+
+
 def build(work):
     up=work/'UniXNU'
     os.environ.update(UNIXNU_XNU_ARCH='arm64e',UNIXNU_IOS_VERSION='27.0',UNIXNU_XNU_TARGET='macosx',
@@ -155,7 +203,10 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
     storage_flags=['-DNATIVE_UFS_SOURCE_API=1','-DNATIVE_VERIFIED_BLOCK=1',
                    '-DNATIVE_VERIFIED_BLOCK_MULTI_POLICY=1','-DNATIVE_VERIFIED_POLICY_HANDOFF=1',
                    '-DTB710FU_UFS_NO_BOOT_OBSERVER=1']
-    ram=up/'drivers/RamBlock/NativeRamBlock.cpp'
+    ram=volatile_driver(up,dest)
+    report['volatile_ramdisk_source']=sha(ram)
+    report['volatile_ramdisk_limit']=3<<30
+    storage_inc.append(up/'drivers/RamBlock')
     groups={
         'LapisBoard':sources(src),
         'LapisGOP':[BOARD/'LapisConsole.cpp'],
