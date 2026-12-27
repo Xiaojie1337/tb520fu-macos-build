@@ -35,6 +35,61 @@ PINS={'_lapis_seed_id':(RES,32),'_lapis_envelope':(RES,144),
 def sx(v,bits):
     return v-(1<<bits) if v&(1<<(bits-1)) else v
 
+def resolver_paths(code,offset,calls,guarded):
+    """Audit both reachable arms. The compiler may interleave their basic blocks."""
+    seed,*system=RULES[RES]
+    data=(('_native_ufs_store_gpt_check',seed) if guarded else (seed,))
+    system=tuple(system)
+    chains=(data,system)
+    expected=set(data+system)
+    sites={}
+    for child,pos in calls:
+        if child not in expected:
+            continue
+        i,misaligned=divmod(pos-offset,4)
+        check(not misaligned and 0<=i<len(code) and code[i]>>26==0x25 and i not in sites,
+              'Expected a direct resolver call '+child)
+        sites[i]=child
+    check(len(sites)==len(expected) and set(sites.values())==expected,
+          'Missing or duplicate resolver checks '+str(list(sites.values())))
+    # Reject a skipped prerequisite or a transition between arms, even if all
+    # the right BL instructions are present in linear file order.
+    permitted={chain[:n] for chain in chains for n in range(len(chain)+1)}
+    seen=set()
+    pending=[(0,())]
+    returned=set()
+    while pending:
+        i,path=pending.pop()
+        if (i,path) in seen:
+            continue
+        check(0<=i<len(code),'Resolver branch outside function')
+        seen.add((i,path))
+        word=code[i]
+        if i in sites:
+            path=path+(sites[i],)
+            check(path in permitted,'Invalid resolver execution path '+str(path))
+        if word&0xfffffc1f==0xd65f0000 or word in (0xd65f0bff,0xd65f0fff):
+            returned.add(path)
+            continue
+        if word&0xffe0001f==0xd4200000:  # BRK is terminal.
+            continue
+        check(word&0xfe000000!=0xd6000000,'Unexpected indirect resolver branch')
+        if word>>26==5:  # B, but not BL
+            pending.append((i+sx(word&0x3ffffff,26),path))
+            continue
+        if word>>24==0x54 or word&0x7e000000==0x34000000:  # B.cond or CBZ/CBNZ
+            pending.append((i+sx((word>>5)&0x7ffff,19),path))
+        elif word&0x7e000000==0x36000000:  # TBZ/TBNZ
+            pending.append((i+sx((word>>5)&0x3fff,14),path))
+        # A final call to a noreturn handler has no in-function successor.
+        if i+1==len(code) and word>>26==0x25 and i not in sites:
+            continue
+        pending.append((i+1,path))
+    for chain in chains:
+        for n in range(1,len(chain)+1):
+            check(chain[:n] in returned,'Unreachable resolver result '+str(chain[:n]))
+    return dict(data=list(data),system=list(system),return_prefixes=len(returned))
+
 def scan(data,binding,*,guarded=False):
     rules=dict(RULES)
     if guarded:
@@ -126,9 +181,12 @@ def scan(data,binding,*,guarded=False):
                     references[key]=offset+i*4
         ordered=[t for t,_ in calls]
         cursor=0
-        for child in required:
-            check(child in ordered[cursor:],'Missing or misplaced call '+parent+' -> '+child+' '+str(ordered))
-            cursor=ordered.index(child,cursor)+1
+        if parent==RES:
+            paths=resolver_paths(code,offset,calls,guarded)
+        else:
+            for child in required:
+                check(child in ordered[cursor:],'Missing or misplaced call '+parent+' -> '+child+' '+str(ordered))
+                cursor=ordered.index(child,cursor)+1
         if parent==INIT:
             check(ordered.count(PREP)==1 and ordered.index(PREP)<ordered.index('_load_init_program_at_path'),
                   'Initial exec before volume checks')
@@ -151,5 +209,5 @@ def scan(data,binding,*,guarded=False):
         origins=[pos+va-lo for seg,sec,lo,hi,pos,ok,_ in sections[1:] if ok
                  and (seg,sec)==(b'__TEXT',b'__cstring') and lo<=va and va+len(raw)<=hi]
         check(len(origins)==1 and data[origins[0]:origins[0]+len(raw)]==raw,'Wrong volume UUID '+str(i))
-    return dict(calls=sites,references=references,pins={k:defs[k][1] for k in PINS},
+    return dict(calls=sites,references=references,pins={k:defs[k][1] for k in PINS},resolver_paths=paths,
                 preflight_entitlement=guarded,live_gpt_recheck=guarded,hardware_verified=False)
