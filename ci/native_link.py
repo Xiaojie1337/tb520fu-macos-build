@@ -102,6 +102,7 @@ def build(work,recipient):
             and drivers['input_abi']['manifest']==lapis_input.IDENTITY
             and drivers['input_abi']['hook']==lapis_input.HOOK_ID
             and drivers['input_abi']['parser']==lapis_input.PARSER
+            and drivers['input_abi']['bus']==lapis_input.check_transport(work/'native-lapis/LapisInput.o')
             and drivers['driver_entry_points_resolved'] and not drivers['failed']
             and drivers['source_commit']==os.environ['GITHUB_SHA']
             and obj['missing_link_inputs']==0 and obj['first_link_reached'],'Unverified native inputs')

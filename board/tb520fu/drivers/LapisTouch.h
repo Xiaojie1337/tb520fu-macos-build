@@ -48,8 +48,8 @@ struct lapis_se {
     void *gpio_ctx;
     int (*drive_gpio)(void *ctx, unsigned pin, unsigned high);
 };
-// One serialized worker owns all fields. The primary TLMM handler only acknowledges
-// GPIO162 and wakes that worker. It must never make SPI transfers or deliver HID.
+// One serialized worker owns all fields. Lapis polls the touch controller while
+// the panel and clocks are present. No shared interrupt handles these fields.
 struct lapis_input {
     struct lapis_touch touch;
     struct geni_spi *spi;

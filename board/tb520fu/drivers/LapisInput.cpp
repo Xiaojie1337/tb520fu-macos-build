@@ -13,13 +13,12 @@
 #include <kern/sched_prim.h>
 #include <mach/kmod.h>
 #include <pexpert/pexpert.h>
-#include "LapisPins.h"
+#include "LapisBus.h"
 #include "LapisAddon.h"
 
 extern kmod_info_t g_kernel_kmod_info;
 extern "C" {
 int native_ram_block_gpu_addon(const uint8_t **,uint64_t *);
-IOReturn armcpu_spi_share(uint32_t,void (*)(void *),void *);
 bool native_tb520fu_gop_ready(void);
 void lapis_hid_register(void) __asm__("__GLOBAL__sub_I_LapisHid.cpp");
 size_t lapis_hid_source_size(void);
@@ -36,11 +35,11 @@ struct Region {
 };
 struct Transport {
     Region regions[10];
-    unsigned count,requested,signal,asleep,restart,dying;
+    unsigned count,requested,asleep,restart,dying;
     IOLock *mutex;
     IONotifier *power;
     struct geni_spi spi;
-    struct lapis_pin_state pins;
+    struct lapis_bus bus;
     struct lapis_input input;
 };
 static Transport device;
@@ -128,9 +127,7 @@ static uint32_t pinRead(void *,uint32_t pa)
 }
 static void pinWrite(void *,uint32_t pa,uint32_t v)
 {
-    if (pa!=lapis_gpio(LAPIS_TS_RESET,LAPIS_GPIO_IO) &&
-        pa!=lapis_gpio(LAPIS_TS_IRQ,LAPIS_IRQ_CFG) && pa!=lapis_gpio(LAPIS_TS_IRQ,LAPIS_IRQ_STATUS))
-        panic("TB520FU invalid touch GPIO role");
+    if (!lapis_bus_write_allowed(pa)) panic("TB520FU invalid touch register role");
     Region *r=find(pa);
     if (!r) panic("TB520FU GPIO outside mapped windows");
     writeReg(r,pa-r->start,v);
@@ -143,32 +140,27 @@ static bool setup()
         !map(LAPIS_SE4&~4095u,4096) || !map(lapis_gpio(LAPIS_SPI_MISO,0),4*4096) ||
         !map(lapis_gpio(LAPIS_DISP_ID,0),4096) || !map(lapis_gpio(LAPIS_PANEL_RESET,0),4096) ||
         !map(lapis_gpio(LAPIS_TS_RESET,0),2*4096)) return false;
-    device.pins.io={nullptr,pinRead,pinWrite};
+    device.bus.pins.io={nullptr,pinRead,pinWrite};
     device.spi.se={se,readReg,writeReg,delay};
     device.spi.wrapper={wrapper,readReg,nullptr,nullptr};
     device.spi.poll_limit=200000;
     auto &in=device.input;
     in.spi=&device.spi;
-    in.se={LAPIS_SPI_BASE,LAPIS_WRAPPER_BASE,0,19200000,0,0,&device.pins,lapis_set_reset};
+    in.se={LAPIS_SPI_BASE,LAPIS_WRAPPER_BASE,0,19200000,0,0,&device.bus.pins,lapis_set_reset};
     in.bytes=LAPIS_NVT_LENGTH;
-    in.sink=&device.pins;
-    in.gate=[](void *ctx,unsigned id,unsigned pin,unsigned enable) -> int {
-        return lapis_irq_gate(static_cast<lapis_pin_state *>(ctx),id,pin,enable);
-    };
+    in.sink=&device.bus;
+    in.gate=lapis_poll_gate;
     in.report=lapis_hid_report;
     return true;
 }
 
-static void wake()
+static void unmap()
 {
-    if (!__atomic_exchange_n(&device.signal,1u,__ATOMIC_ACQ_REL))
-        thread_wakeup(reinterpret_cast<event_t>(&device.signal));
-}
-static void gpioIrq(void *ctx)
-{
-    // The upstream ArmCpu shared route has no detach. Keep the state and the
-    // mapping live permanently and never mask a summary interrupt for other pins.
-    if (lapis_ack_touch(static_cast<lapis_pin_state *>(ctx))) wake();
+    while (device.count) {
+        auto &r=device.regions[--device.count];
+        r.map->release();
+        r={};
+    }
 }
 static IOReturn powerChanged(void *,void *,natural_t msg,IOService *,void *,vm_size_t)
 {
@@ -178,11 +170,13 @@ static IOReturn powerChanged(void *,void *,natural_t msg,IOService *,void *,vm_s
     if (!device.dying) {
         device.asleep=(msg==kIOMessageSystemWillSleep);
         if (device.asleep) {
-            int r=lapis_input_notify(&device.input,0,0,1,0);
-            if (r) IOLog("TB520FU touch suspend failed %d\n",r);
+            const bool live=native_tb520fu_gop_ready() && lapis_bus_live(&device.bus);
+            int r=lapis_input_notify(&device.input,live,live,1,0);
+            int released=lapis_bus_release(&device.bus);
+            if (r || released) IOLog("TB520FU touch suspend failed %d/%d\n",r,released);
         } else {
             device.restart=1;
-            wake();
+            IOLockWakeup(device.mutex,&device.asleep,false);
         }
     }
     IOLockUnlock(device.mutex);
@@ -202,21 +196,30 @@ static bool family()
 }
 static int service()
 {
-    auto &io=device.pins.io;
+    auto &bus=device.bus;
     auto &in=device.input;
     if (device.asleep) return 0;
-    bool panel=native_tb520fu_gop_ready() && lapis_panel_live(&io);
-    bool bus=panel && lapis_pinmux_ready(&io) && lapis_qup_live(&io);
-    if (!bus) {
-        const int r=lapis_input_notify(&in,panel,bus,0,0);
+    bool panel=native_tb520fu_gop_ready() && lapis_panel_live(&bus.pins.io);
+    if (!panel || (bus.ready && !lapis_bus_live(&bus))) {
+        const int r=lapis_input_notify(&in,panel,0,0,0);
+        const int released=lapis_bus_release(&bus);
         device.restart=1;
-        return r;
+        return r ? r : released;
+    }
+    if (!bus.ready) {
+        const int r=lapis_bus_acquire(&bus,delay);
+        if (r==TB710FU_NVT_ERR_TIMEOUT || r==TB710FU_NVT_ERR_STATE) {
+            if (bus.changed || bus.added || bus.latch_owned) return TB710FU_NVT_ERR_BUS;
+            device.restart=1;
+            return 0;
+        }
+        if (r) return r;
     }
     if (device.restart || !in.running) {
         device.restart=0;
         return lapis_input_notify(&in,1,1,0,0);
     }
-    return lapis_input_event(&in);
+    return bus.polling ? lapis_input_event(&in) : TB710FU_NVT_ERR_STATE;
 }
 static void run()
 {
@@ -230,49 +233,57 @@ static void run()
     device.mutex=IOLockAlloc();
     if (!device.mutex || !setup() || !lapis_hid_publish()) {
         IOLog("TB520FU input setup failed\n");
+        unmap();
+        if (device.mutex) IOLockFree(device.mutex);
         return;
     }
     device.power=lapis_hid_power(powerChanged);
-    if (!device.power || armcpu_spi_share(LAPIS_TS_INTID,gpioIrq,&device.pins)!=kIOReturnSuccess) {
-        IOLog("TB520FU input power or TLMM registration failed\n");
+    if (!device.power) {
+        IOLog("TB520FU input power registration failed\n");
     } else {
         unsigned waits=0;
         for (;;) {
             IOLockLock(device.mutex);
+            while (device.asleep) {
+                waits=0;
+                IOLockSleep(device.mutex,&device.asleep,THREAD_UNINT);
+            }
             int r=service();
-            bool retry=device.restart && !device.asleep;
+            bool retry=device.restart;
+            auto &events=device.input.touch.events;
+            bool active=events.down || events.pen_in_range;
             IOLockUnlock(device.mutex);
             if (r) { IOLog("TB520FU SPI input stopped %d\n",r); break; }
             if (retry) {
-                if (++waits>=100) { IOLog("TB520FU touch clocks, pins or panel unavailable\n"); break; }
+                if (++waits>=200) { IOLog("TB520FU touch clocks, pins or panel unavailable\n"); break; }
                 IOSleep(50);
                 continue;
             }
             waits=0;
-            event_t event=reinterpret_cast<event_t>(&device.signal);
-            // Publish the wait before checking for an IRQ that raced start or service.
-            if (assert_wait(event,THREAD_UNINT)==THREAD_WAITING) {
-                if (__atomic_load_n(&device.signal,__ATOMIC_ACQUIRE)) thread_wakeup(event);
-                thread_block(THREAD_CONTINUE_NULL);
-            }
-            __atomic_store_n(&device.signal,0u,__ATOMIC_RELEASE);
+            // Do not enable the shared TLMM summary IRQ until its PDC route is
+            // known. Poll the FIFO at a bounded rate, even after a lost edge.
+            IOSleep(active ? 4 : 8);
         }
     }
     IOLockLock(device.mutex);
     device.dying=1;
     int stopped=lapis_input_stop(&device.input);
+    int released=lapis_bus_release(&device.bus);
     IOLockUnlock(device.mutex);
-    if (stopped) IOLog("TB520FU GPIO162 release failed %d\n",stopped);
+    if (stopped || released) IOLog("TB520FU bus release failed %d/%d\n",stopped,released);
     if (device.power) device.power->remove();
     lapis_hid_stop();
+    unmap();
+    // A power notification already waiting for the mutex must still observe
+    // dying. Keep this one-shot lock alive after a successful registration.
+    if (!device.power) IOLockFree(device.mutex);
 }
 static void worker(void *context,wait_result_t)
 {
     auto *fw=static_cast<uint8_t *>(context);
     device.input.firmware=fw;
     run();
-    // No interrupt handler accesses the firmware. Any registered power
-    // callback observes dying under the mutex before the worker returns.
+    // Any registered power callback observes dying under the mutex.
     device.input.firmware=nullptr;
     IOFreeData(fw,LAPIS_NVT_LENGTH);
     (void)thread_terminate(current_thread());

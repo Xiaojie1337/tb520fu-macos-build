@@ -299,10 +299,9 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
                     missing=set(subprocess.check_output(['xcrun','nm','-u','-j',members[0]],text=True).splitlines())
                     deps={'_lapis_hid_power','_lapis_hid_publish','_lapis_hid_report','_lapis_hid_source_size',
                           '_lapis_hid_stop','__GLOBAL__sub_I_LapisHid.cpp'}
-                    check(deps<=missing and deps<=defined and '_native_tb520fu_input_start' in defined and
-                          {'_armcpu_spi_share','_native_tb520fu_gop_ready','_lapis_input_notify',
-                           '_lapis_input_event','_native_ram_block_gpu_addon','_inflate','_inflateEnd'}<=missing,
-                          'Missing SPI, IRQ, HID, console or firmware imports')
+                    check(deps<=missing and deps<=defined and '_native_tb520fu_input_start' in defined,
+                          'Missing HID exports or input entry')
+                    report['input_abi']['bus']=lapis_input.check_transport(members[0])
                 imports=set().union(*report['hook_imports'].values())
                 for sym in sorted(defined & imports):
                     check(sym not in report['definitions'],'Duplicate provider for '+sym)

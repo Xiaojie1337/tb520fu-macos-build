@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Origin-Commit: 4c507c15b5932aa0f6319bbe3704688d684a1dbd
 // SM8650 register definitions checked against linux-lapis@48173af5.
-// The caller serializes worker operations. Only lapis_ack_touch is called from IRQ.
+// The worker and power handler serialize all operations. The optional IRQ
+// helpers are only exercised offline until the Lapis PDC route is confirmed.
 #pragma once
 #include "LapisTouch.h"
 
@@ -11,7 +12,8 @@ enum {
     LAPIS_DISP_ID = 125, LAPIS_SPI_MISO = 48, LAPIS_SPI_CS = 51,
     LAPIS_VOTES = 0x152008, LAPIS_WRAP2X = 0x123154, LAPIS_WRAP = 0x123144,
     LAPIS_MAHB = 0x12313c, LAPIS_SAHB = 0x123140, LAPIS_SE4 = 0x1183bc,
-    LAPIS_RCG = 0x1183cc, LAPIS_SE_VOTE = (1u<<26), LAPIS_WRAP_VOTE = (15u<<18),
+    LAPIS_CMD = 0x1183c8, LAPIS_RCG = 0x1183cc,
+    LAPIS_SE_VOTE = (1u<<26), LAPIS_WRAP_VOTE = (15u<<18),
     LAPIS_QUP_VOTES = LAPIS_SE_VOTE | LAPIS_WRAP_VOTE,
     LAPIS_MUX = 15u<<2, LAPIS_OE = 1u<<9,
     LAPIS_IRQ_MASK = 0x71f, LAPIS_IRQ_FALLING = (3u<<8)|(1u<<4)|(2u<<2)|(1u<<1),
@@ -52,8 +54,10 @@ static inline int lapis_qup_live(const struct lapis_pin_io *io)
         if (cb==UINT32_MAX || ((cb>>31) && !((i==2 || i==3) && (cb&2)))) return 0;
     }
     // Only adopt an existing undivided 19.2 MHz CXO source, no M/N fraction.
+    uint32_t cmd=io->read(io->ctx,LAPIS_CMD);
     uint32_t cfg=io->read(io->ctx,LAPIS_RCG);
-    return (cfg & 0x371fu)<=1u;
+    // Avoid observing a new divider while its update is still in progress.
+    return !(cmd&0x800000f1u) && (cfg & 0x371fu)<=1u && io->read(io->ctx,LAPIS_CMD)==cmd;
 }
 
 static inline int lapis_pinmux_ready(const struct lapis_pin_io *io)

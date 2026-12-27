@@ -143,9 +143,15 @@ int lapis_touch_start(struct lapis_touch *t, struct geni_spi *spi, const struct 
     if (spi->info.geni_status & 1u) return TB710FU_NVT_ERR_STATE;
     if ((r=geni_spi_init(spi)) || (r=geni_spi_setup(spi,0,LAPIS_CS)) ||
         (r=geni_spi_set_clock(spi,LAPIS_SPI_HZ,se->parent_hz,se->clock_selector))) return r;
-    if (se->drive_gpio(se->gpio_ctx,LAPIS_TS_RESET,0)) return TB710FU_NVT_ERR_BUS;
+    if (se->drive_gpio(se->gpio_ctx,LAPIS_TS_RESET,0)) {
+        (void)se->drive_gpio(se->gpio_ctx,LAPIS_TS_RESET,1);
+        return TB710FU_NVT_ERR_BUS;
+    }
     delay(spi,3);
-    if (se->drive_gpio(se->gpio_ctx,LAPIS_TS_RESET,1)) return TB710FU_NVT_ERR_BUS;
+    if (se->drive_gpio(se->gpio_ctx,LAPIS_TS_RESET,1)) {
+        (void)se->drive_gpio(se->gpio_ctx,LAPIS_TS_RESET,1);
+        return TB710FU_NVT_ERR_BUS;
+    }
     delay(spi,20);
     uint8_t first[LAPIS_TS_BYTES];
     if ((r=tb710fu_nvt_chip_init(&t->chip,&t->bus,t->tx,sizeof(t->tx),t->rx,sizeof(t->rx))) ||
@@ -199,10 +205,17 @@ int lapis_input_stop(struct lapis_input *s)
 {
     if (!s || !s->gate || !s->report) return TB710FU_NVT_ERR_PARAM;
     int rc = 0;
+    const int sleep_chip = s->running && s->touch.active && s->suspended && s->panel && s->bus;
     s->running = 0;
     if (s->armed) {
         rc = s->gate(s->sink,LAPIS_TS_INTID,LAPIS_TS_IRQ,0);
         if (!rc) s->armed = 0;
+    }
+    // Do not issue a final transfer after the panel or QUP clock has gone away.
+    if (!rc && sleep_chip) {
+        const uint8_t sleep=0x11;
+        rc=tb710fu_nvt_write(&s->touch.chip,TB710FU_NVT_EVENT_BUF+TB710FU_NVT_EVENT_HOST_CMD,
+                              &sleep,sizeof(sleep));
     }
     if (s->touch.events.down || s->touch.events.pen_in_range) {
         struct lapis_reports out;

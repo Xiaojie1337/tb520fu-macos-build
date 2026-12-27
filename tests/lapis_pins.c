@@ -43,7 +43,7 @@ int main(void)
         {0xf1a1000,0x200},{0xf1a1004,2},{0xf1a2000,0xc0},{0xf1a2008,0x80},{0xf1a200c,0},
         {0xf130000,4},{0xf131000,4},{0xf132000,4},{0xf133000,4},
         {0x152008,0x43c0000},{0x123154,1},{0x123144,1},{0x12313c,0x80000002},
-        {0x123140,1},{0x1183bc,1},{0x1183cc,1}
+        {0x123140,1},{0x1183bc,1},{0x1183c8,0},{0x1183cc,1}
     };
     for (unsigned i=0;i<sizeof(init)/sizeof(*init);i++) *reg(&regs,init[i][0])=init[i][1];
     assert(lapis_panel_live(io) && lapis_pinmux_ready(io) && lapis_qup_live(io));

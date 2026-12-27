@@ -7,7 +7,7 @@
 static unsigned page, tick_count, writes, first, arm, complete, boot, ack, resets, frames, auto_busy;
 static uint8_t ram[0x200000], event[120];
 static unsigned armed, armed_at, arm_count, disarm_count, bad_arm, bad_report, accepted_fingers, accepted_pen;
-static unsigned managed;
+static unsigned managed,sleep_count,reset_fault,reset_attempts,last_level;
 static uint8_t lapis_slave(uint8_t byte, size_t pos)
 {
     static unsigned reg;
@@ -56,7 +56,8 @@ static void lapis_transaction(const uint8_t *p,size_t n,int reading)
     if (addr==0x1fc925) { assert(p[1]==0x56); auto_busy=2; }
     if (addr==0x125860) { assert(n==2 && !p[1] && !auto_busy); complete++; }
     if (addr==0x125850) {
-        if (p[1]==0xae) { assert(complete && n==2); arm++; }
+        if (p[1]==0x11) { assert(!armed && managed && n==2); sleep_count++; }
+        else if (p[1]==0xae) { assert(complete && n==2); arm++; }
         else {
             assert(p[1]==0x7b && p[2]==1 && n==3);
             if (managed) assert(armed && frames==armed_at+1);
@@ -76,6 +77,11 @@ static void elapsed(void *ctx,unsigned us)
 }
 static int reset(void *ctx,unsigned gpio,unsigned high)
 {
+    if (reset_fault) {
+        assert(ctx && gpio==161);
+        last_level=high;
+        return ++reset_attempts==reset_fault ? -5 : 0;
+    }
     assert(ctx && gpio==161 && high==(resets%2));
     if (high) assert(tick_count>=3000);
     ++resets; return 0;
@@ -130,7 +136,8 @@ static void lifecycle(struct sim *sim,struct geni_spi *spi,struct lapis_se se,co
     assert(!lapis_input_event(&in) && accepted_fingers==1 && accepted_pen==2);
     event[64]^=1;
     assert(!lapis_input_notify(&in,1,1,1,120));
-    assert(!armed && !in.running && accepted_fingers==2 && !in.touch.events.down);
+    assert(!armed && !in.running && accepted_fingers==2 && !in.touch.events.down && sleep_count==1);
+    assert(!lapis_input_notify(&in,1,1,1,120) && sleep_count==1);
     before=frames;
     assert(lapis_input_event(&in)==TB710FU_NVT_ERR_STATE && before==frames);
     assert(!lapis_input_notify(&in,0,1,0,120) && !armed);
@@ -152,7 +159,9 @@ static void lifecycle(struct sim *sim,struct geni_spi *spi,struct lapis_se se,co
     bad_report=0; before=writes;
     assert(lapis_input_notify(&in,1,1,0,99)<0 && !armed && writes==before);
     assert(!lapis_input_notify(&in,1,1,0,0) && armed && in.running);
-    assert(!lapis_input_stop(&in) && !armed && arm_count==disarm_count);
+    before=writes;
+    assert(!lapis_input_notify(&in,1,0,1,0) && !armed && arm_count==disarm_count);
+    assert(writes==before && sleep_count==1);
     in.bytes--;
     assert(lapis_input_notify(&in,1,1,0,120)<0 && !armed);
     printf("PASS: GPIO162 INTID 240, first pending frame, both resume orders, suspend, 120/144 Hz reload, watchdog, IRQ rollback, HID sink failure, %u arm/disarm pairs\n",arm_count);
@@ -176,6 +185,12 @@ void test_spi(uint8_t *data)
     se.panel_ready=1; sim.if_disable=1;
     assert(lapis_touch_start(&t,&spi,&se,data,245760,&diag)==GENI_ERR_NOTSUP && !resets);
     sim.if_disable=0;
+    for (reset_fault=1;reset_fault<=2;reset_fault++) {
+        reset_attempts=last_level=0;
+        assert(lapis_touch_start(&t,&spi,&se,data,245760,&diag)==TB710FU_NVT_ERR_BUS);
+        assert(last_level==1 && reset_attempts==reset_fault+1 && !t.active && !writes);
+    }
+    reset_fault=0;
     assert(!lapis_touch_start(&t,&spi,&se,data,245760,&diag));
     assert(t.active && !t.pen_enabled && t.events.protocol==0xf1 && t.fw.pid==0x5260);
     assert(t.chip.cascade && t.chip.is_e && frames==1 && resets==2 && first==2);
