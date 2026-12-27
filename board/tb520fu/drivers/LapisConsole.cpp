@@ -54,6 +54,8 @@ static IOService *publishConsole(IOService *resources, const PE_Video &video)
         !provider->setProperty("height", handoff.height, 32) ||
         !provider->setProperty("row-bytes", handoff.stride, 32) ||
         !provider->setProperty("pixel-format","BGRX8888") ||
+        !provider->setProperty("kUSBContainerID",LAPIS_DISPLAY_CONTAINER) ||
+        !provider->setProperty("displayUUID",LAPIS_DISPLAY_CONTAINER) ||
         !provider->attach(resources)) {
         provider->release();
         return nullptr;
@@ -66,6 +68,11 @@ static IOService *publishConsole(IOService *resources, const PE_Video &video)
     provider->registerService();
     return provider;
 }
+}
+
+extern "C" bool native_tb520fu_gop_ready(void)
+{
+    return __atomic_load_n(&gState,__ATOMIC_ACQUIRE)==2;
 }
 
 extern "C" void native_tb520fu_gop_display_start(void)

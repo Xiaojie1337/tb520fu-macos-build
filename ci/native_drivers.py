@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 
@@ -119,7 +120,21 @@ def build(work):
     io=up/'refer/IOStorageFamily'
     vroot=up/'kits/VerifiedRoot'
     virtio=up/'drivers/VirtioMmioBlock'
-    headers.prepare(io,storage.STORAGE_PIN,dest/'headers')
+    configured=headers.prepare(io,storage.STORAGE_PIN,dest/'headers')
+    # Follow UniXNU/scripts/build-sheng-source-drivers.py. Public IOHIDFamily
+    # headers first, generated HIDDriverKit headers from the macOS SDK last.
+    hid=up/'refer/IOHIDFamily'
+    headers.pinned_source(hid,'e31e90a24c27ad6cbe981650d12a1a4124065b03')
+    hid_root=dest/'input-headers'
+    for srcdir,relative in ((hid/'IOHIDFamily','IOKit/hid'),
+                            (hid/'IOHIDSystem/IOKit/hidsystem','IOKit/hidsystem')):
+        to=hid_root/relative
+        to.mkdir(parents=True)
+        for f in sorted(srcdir.glob('*.h')):
+            shutil.copyfile(f,to/f.name)
+    sdk=Path(configured['sdk'])/'System/Library/Frameworks/Kernel.framework/Versions/A/Headers'
+    check((hid_root/'IOKit/hid/IOHIDDevice.h').is_file() and (sdk/'HIDDriverKit/IOHIDDevice.h').is_file(),
+          'Missing generated HIDDriverKit interface')
     anchor,policies=storage.policy_bundle(up,dest)
     report['policy_bundle_sha256']=policies['bundle_sha256']
     base=dest/'IOBlockStorageDevice.cpp'
@@ -147,6 +162,7 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
         'LapisPresenter':[src/'gop/NativeGOPPresenter.cpp'],
         'LapisCDC':[package/'Tb710fuUsbCdc/CdcXnu.c',package/'Tb710fuRpmhXnu.cpp'],
         'LapisEPSS':[package/'Tb710fuCpuFreq.cpp'],
+        'LapisInput':[BOARD/'LapisInput.cpp',BOARD/'LapisHid.cpp'],
         'LapisStorage':[base,src/'ufs/NativeUfs.cpp',ram,package/'SourceStorage.cpp',
             package/'SourceRootPolicies.cpp',package/'SourceRootBinding.cpp',
             vroot/'src/verified_root.c',vroot/'adapters/xnu_crypto.c',anchor]}
@@ -157,6 +173,8 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
             out=dest/(path.stem+'.o')
             includes=common+(storage_inc if family=='LapisStorage' else [])
             opts=flags+include_flags(src)+(storage_flags if family=='LapisStorage' else [])
+            if family=='LapisInput':
+                opts+=['-I'+str(hid_root),'-idirafter',str(sdk)]
             cmd=adapter.compile_command(recipe,path,out,includes,opts)
             cmd=['--target='+target.TRIPLE if v.startswith('--target=') else v for v in cmd]
             if out.name in public_drivers.NAMES:
@@ -167,17 +185,28 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
             # Keep the complete warning stream locally on the runner.
             if path==base:
                 cmd.append('-Wno-error')
+            if path.name=='LapisHid.cpp':
+                cmd+=['-Xclang','-fdump-record-layouts']
             try:
                 result=subprocess.run(cmd,cwd=recipe['directory'],text=True,timeout=100,
                                       stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
                 (dest/(path.stem+'.log')).write_text(result.stdout)
                 if result.returncode:
                     errors=[s for s in result.stdout.splitlines() if 'error:' in s or 'warning:' in s]
-                    for line in (errors or result.stdout.splitlines())[:6]:
+                    for line in (errors or result.stdout.splitlines())[:12]:
                         print(path.name,re.sub(r'/(?:Users|private|home|Applications)/[^\s:]+/','<build>/',line)[:240])
                     raise RuntimeError('Compiler returned '+str(result.returncode))
                 target.check_object(out.read_bytes(),path.name)
-                if path in (base,src/'ufs/NativeUfs.cpp',ram):
+                if path.name=='LapisHid.cpp':
+                    layout=re.search(r'^\s*0 \| class IOHIDDevice\s*\n(?:(?!\*\*\* Dumping).)*?'
+                                     r'\[sizeof=(\d+),',result.stdout,re.M|re.S)
+                    check(layout,'IOHIDDevice size missing in Apple Clang output')
+                    size=int(layout[1])
+                    report['hid_interface']=dict(source_instance_bytes=size,reference_instance_bytes=0xd0,
+                        size_matches_reference=size==0xd0,dispatch_abi_verified=False,
+                        local_firmware_required=True,enabled_in_boot=False)
+                    print('IOHIDDevice source bytes',size,'reference',0xd0,'ABI qualification pending')
+                if path in (base,src/'ufs/NativeUfs.cpp',ram,BOARD/'LapisHid.cpp'):
                     init='__GLOBAL__sub_I_'+path.name
                     late=out.with_suffix('.late.o')
                     storage.defer_constructor(out,late,init)
@@ -190,7 +219,7 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
                 report['objects'][path.name]=sha(out)
             except (RuntimeError, ValueError, SystemExit, subprocess.SubprocessError) as exc:
                 report['failed'].append(path.name)
-                print('FAILED',path.name,type(exc).__name__,flush=True)
+                print('FAILED',path.name,type(exc).__name__,str(exc)[:130] if isinstance(exc,ValueError) else '',flush=True)
             save()
         if len(members)==len(files):
             archive=dest/('lib'+family+'.a')
@@ -201,6 +230,14 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
                     undefined=subprocess.check_output(['xcrun','nm','-u','-j',archive],text=True)
                     check('_boot_progress_poll' not in undefined.splitlines(),'Unwanted observer import')
                 defined=set(subprocess.check_output(['xcrun','nm','-g','-j','-U',archive],text=True).splitlines())
+                if family=='LapisInput':
+                    missing=set(subprocess.check_output(['xcrun','nm','-u','-j',members[0]],text=True).splitlines())
+                    deps={'_lapis_hid_power','_lapis_hid_publish','_lapis_hid_report','_lapis_hid_source_size',
+                          '_lapis_hid_stop','__GLOBAL__sub_I_LapisHid.cpp'}
+                    check(deps<=missing and deps<=defined and '_native_tb520fu_input_start' in defined and
+                          {'_armcpu_spi_share','_native_tb520fu_gop_ready','_lapis_input_notify',
+                           '_lapis_input_event','_native_touch_firmware','_native_touch_firmware_size'}<=missing,
+                          'Missing SPI, IRQ, HID, console or firmware imports')
                 imports=set().union(*report['hook_imports'].values())
                 for sym in sorted(defined & imports):
                     check(sym not in report['definitions'],'Duplicate provider for '+sym)
@@ -215,7 +252,7 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
               '_native_source_storage_start':'LapisStorage','_tb710fu_cdc_log_tap_putc':'LapisBoard'}
     report['driver_entry_points_resolved']=report['definitions']==expected
     report['first_boot_archives']=['LapisGOP','LapisCDC','LapisStorage','LapisBoard']
-    report['auxiliary_archives']=['LapisEPSS','LapisPresenter']
+    report['auxiliary_archives']=['LapisEPSS','LapisPresenter','LapisInput']
     save()
     print('TB520FU native driver audit',len(report['objects']),'objects. Unlinked. Failed:',report['failed'])
     check(not report['failed'] and len(report['archives'])==len(groups)

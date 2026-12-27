@@ -64,6 +64,7 @@ def replay(src, peripheral):
     test('lapis-devices',['gcc','-std=gnu11',*flags,ROOT/'tests/lapis_devices.c',ROOT/'tests/lapis_spi.c',
                           *c,'cpu-host.o'],peripheral/'aw882xx_acf.bin',peripheral/'novatek_ts_tianma_fw.bin')
     test('geni-spi',['gcc','-std=gnu11',*flags,src/'geni/Test/geni-spi.c',src/'geni/GeniSpi.c'])
+    test('lapis-pins',['gcc','-std=gnu11',*flags,ROOT/'tests/lapis_pins.c'])
     for f in ('SmmuTakeover','RootCommands','RootLayout'):
         test(f,['g++','-std=c++17',*flags,'-Wno-unused-function','-Wno-unused-variable',
                 src/('ufs/tests/'+f+'.cpp'),'-lcrypto'])

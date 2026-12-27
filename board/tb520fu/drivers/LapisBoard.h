@@ -15,6 +15,8 @@ enum {
     LAPIS_UART10 = 0x888000, LAPIS_I2C6 = 0xa98000, LAPIS_I2C7 = 0xa9c000
 };
 #define LAPIS_GOP_BASE UINT64_C(0xd5100000)
+// Logical connector, UUIDv5(URL, "urn:lenovo:tb520fu:lapis:builtin-display").
+#define LAPIS_DISPLAY_CONTAINER "C0371E03-2551-5F11-BB32-AB7433B7D074"
 struct lapis_gop {
     uint64_t phys, size;
     uint32_t width, height, stride, format;
