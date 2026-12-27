@@ -5,8 +5,12 @@ on:
       target:
         description: One bounded offline or Apple image compatibility check
         type: choice
-        options: [apple, objects, drivers]
+        options: [apple, objects, drivers, data]
         default: apple
+      recipient:
+        description: Public age recipient for encrypted Data output
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -16,6 +20,45 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  data:
+    if: inputs.target == 'data' && github.repository == 'Xiaojie1337/tb520fu-macos-build' && github.ref == 'refs/heads/exp/pl001-tb520fu-board-inputs'
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      UNIXNU_IPSW_JOBS: '6'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: UniXNU/UniXNU
+          ref: 0c1bac3d51a3009dca1708b15a5198f4b43d057a
+          path: .upstream
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: UniXNU/DarwinBoot
+          ref: 5243c68ec332a227fe3680cd5da6d5a0e127035c
+          path: .upstream/drivers/DarwinBoot
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.12'
+      - name: Prepare and encrypt accountless TB520FU Data
+        env:
+          DATA_RECIPIENT: ${{ inputs.recipient }}
+        run: python3 -B ci/mac_seed.py --tree .upstream
+      - name: Return only the sealed Data archive
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: tb520fu-data-${{ github.run_id }}
+          path: ${{ runner.temp }}/data.tar.age
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
   apple:
     if: inputs.target == 'apple' && github.repository == 'Xiaojie1337/tb520fu-macos-build' && github.ref == 'refs/heads/exp/pl001-tb520fu-board-inputs'
     runs-on: macos-26-intel
