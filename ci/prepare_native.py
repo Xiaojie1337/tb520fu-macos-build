@@ -109,6 +109,27 @@ def prepare_link(up,xnu):
     return digest(path)
 
 
+def prepare_loader_memory(up,xnu):
+    """Provide RamBlock's loader range validator without enabling reclamation."""
+    lock=ROOT/'manifests/lapis-loader-memory.lock.json'
+    require(digest(lock)=='226267e57a8a720b3ca901762624858277bc03fe7c72fef25e8eb113871e1733',
+            'Changed loader memory contract')
+    spec=json.loads(lock.read_bytes())
+    rel=spec['include']
+    require(spec['target']=='TB520FU_PRC' and spec['source']==LOCK['sources'][UP]
+            and rel=='osfmk/arm64/machine_routines.c' and digest(xnu/rel)==spec['input'],
+            'Unexpected loader memory preimage')
+    for row in spec['patches']:
+        patch=up/'profiles/os'/LOCK['profile']/'patches/xnu-12377'/row['file']
+        require(digest(patch)==row['sha256'],'Unexpected upstream loader patch')
+        args=['--include='+rel,patch]
+        git(xnu,'apply','--check',*args)
+        git(xnu,'apply',*args)
+        git(xnu,'apply','--check','--reverse',*args)
+        require(digest(xnu/rel)==row['output'],'Unexpected loader memory result')
+    return digest(lock)
+
+
 def checkout_if_missing(dest, repository, commit, online):
     if online and not dest.exists():
         require((re.fullmatch(r'(?:UniXNU|apple-oss-distributions)/[a-zA-Z0-9_-]+', repository)
@@ -146,10 +167,10 @@ def prepare(work, online, link=False):
                     f'Wrong macOS source {key}')
         original = work/key
         checkout_if_missing(original, name, rev, online)
-        link = refs/key
-        if not link.exists():
-            link.symlink_to(original, target_is_directory=True)
-        require(link.resolve() == original, 'Conflicting XNU input path')
+        source_link = refs/key
+        if not source_link.exists():
+            source_link.symlink_to(original, target_is_directory=True)
+        require(source_link.resolve() == original, 'Conflicting XNU input path')
     checkout_if_missing(work/'headers8796', APPLE+'xnu', HEADERS, online)
     if link:
         checkout_if_missing(refs/'corecrypto-2023',*PROVIDER,online)
@@ -206,6 +227,7 @@ def prepare(work, online, link=False):
     patches['board:lapis-pauth']=prepare_pauth(xnu)
     if link:
         patches['board:lapis-link']=prepare_link(up,xnu)
+        patches['board:lapis-loader-memory']=prepare_loader_memory(up,xnu)
     # Feed the standard header preparer the Git blob metadata from the exact local trees.
     # Materialize only the omitted public TrustCache headers. Never query an unpinned tag.
     saved = cache/'sources'

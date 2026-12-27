@@ -1,0 +1,18 @@
+{
+  "target": "TB520FU_PRC",
+  "source": "0c1bac3d51a3009dca1708b15a5198f4b43d057a",
+  "include": "osfmk/arm64/machine_routines.c",
+  "input": "c43af9883140ef3cf0fded896a64c998d740dc4040bcc98992337cdc2829ddd7",
+  "patches": [
+    {
+      "file": "payload-boot-memory-report.patch",
+      "sha256": "57e4e44e4b68796e9b42a97d6bffd264e687b3c0e92956fd961118a7f76f9a1f",
+      "output": "fe82cc419aed478fb7dc95dab186bc1d215eddd0f3da1b9a1fb84644f988ed62"
+    },
+    {
+      "file": "payload-addon-release.patch",
+      "sha256": "727ecd908d5f7657e7bdd5fb64e4849035010c4d396714c4ed94d1f8534132fa",
+      "output": "679defe404652ac77e2b453ffcb64cc2072d25c9618f5c266dcc748f06a53379"
+    }
+  ]
+}

@@ -18,7 +18,7 @@ from prepare_native import PROVIDER,ROOT,UP,LOCK
 SYMBOLS={'_native_tb520fu_gop_display_start','_tb710fu_cdc_start',
          '_native_source_storage_start','_tb710fu_cdc_log_tap_putc',
          '_ml_device_is_prod_fused','_pmap_pending_preemption','_corecrypto_kext_start',
-         '_source_corecrypto14_original','_source_corecrypto14_start_once'}
+         '_source_corecrypto14_original','_source_corecrypto14_start_once','_ml_static_mfree_prepare'}
 OBJECTS=['IOBlockStorageDevice.late.o','NativeRamBlock.late.o','NativeUfs.late.o',
          'LapisHid.late.o','LapisInput.o','LapisConsole.o']
 ARCHIVES=['LapisGOP','LapisCDC','LapisStorage','LapisBoard']
@@ -84,6 +84,7 @@ def build(work,recipient):
     obj=json.loads((work/'kernel-objects.json').read_bytes())
     require(inputs['sources'][PROVIDER[0]]==PROVIDER[1] and inputs['sources'][UP]==LOCK['sources'][UP]
             and inputs['patches']['board:lapis-link']==digest(ROOT/'manifests/lapis-link.lock.json')
+            and inputs['patches']['board:lapis-loader-memory']==digest(ROOT/'manifests/lapis-loader-memory.lock.json')
             and len(drivers['objects'])==29 and drivers['first_boot_archives']==ARCHIVES
             and drivers['driver_entry_points_resolved'] and not drivers['failed']
             and drivers['source_commit']==os.environ['GITHUB_SHA']
