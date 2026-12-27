@@ -57,6 +57,30 @@ def prepare_lapis_pmap(xnu):
     return expected
 
 
+def prepare_pauth(xnu):
+    path=ROOT/'manifests/lapis-pauth.lock.json'
+    require(digest(path)=='80566ddcd6db745019b58a5efa963ef920be95c754ac68f557f7f38295fd9c31',
+            'Lapis PAuth lock differs')
+    lock=json.loads(path.read_bytes())
+    patch=ROOT/'patches/xnu/core/0003-lapis-native-pauth.patch'
+    require(lock['target']=='TB520FU_PRC' and digest(patch)==lock['patch'] and
+            len(lock['files'])==11 and len(lock['headers'])==3,'Wrong PAuth source set')
+    for name,(before,after) in lock['files'].items():
+        require(digest(xnu/name)==before,'PAuth preimage: '+name)
+    for name,value in lock['headers'].items():
+        file=ROOT/'board/tb520fu/drivers'/name
+        dest=xnu/'osfmk/arm64'/name
+        require(not dest.exists() and digest(file)==value,'Changed PAC input '+name)
+        shutil.copyfile(file,dest)
+        require(digest(dest)==value,'Staging failure')
+    git(xnu,'apply','--check',patch)
+    git(xnu,'apply',patch)
+    git(xnu,'apply','--reverse','--check',patch)
+    for name,(before,after) in lock['files'].items():
+        require(digest(xnu/name)==after,'PAuth postimage: '+name)
+    return digest(path)
+
+
 def checkout_if_missing(dest, repository, commit, online):
     if online and not dest.exists():
         require(re.fullmatch(r'(?:UniXNU|apple-oss-distributions)/[a-zA-Z0-9_-]+', repository)
@@ -147,6 +171,7 @@ def prepare(work, online):
         git(xnu, 'apply',path2)
         patches[row] = digest(path)
     patches['board:lapis-pmap-controllers']=prepare_lapis_pmap(xnu)
+    patches['board:lapis-pauth']=prepare_pauth(xnu)
     # Feed the standard header preparer the Git blob metadata from the exact local trees.
     # Materialize only the omitted public TrustCache headers. Never query an unpinned tag.
     saved = cache/'sources'

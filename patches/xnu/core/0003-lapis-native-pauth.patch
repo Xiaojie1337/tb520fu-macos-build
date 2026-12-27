@@ -1,0 +1,294 @@
+Subject: [TB520FU] Native arm64e exception domains and SM8650 cold-start entropy
+Origin-Commit: 4c507c15b5932aa0f6319bbe3704688d684a1dbd
+Upstream-Ref: UniXNU/UniXNU@0c1bac3d51a3009dca1708b15a5198f4b43d057a
+Platform: Lenovo-Yoga-Tab-Plus/linux-lapis@48173af51b28bd9b8b399d4ee8f90d06c0d333ca
+
+Use the existing PAC_INIT_KEY_STATE and user JOP hooks. XNU keeps its
+native shared-region and inheritance policy. The board helper headers are
+installed only in the staging tree. Never serialize a hardware key.
+
+diff --git a/pexpert/pexpert/arm64/BCM2837.h b/pexpert/pexpert/arm64/BCM2837.h
+--- a/pexpert/pexpert/arm64/BCM2837.h
++++ b/pexpert/pexpert/arm64/BCM2837.h
+@@ -18,6 +18,13 @@
+ #define __ARM_DEBUG__             7
+ #define __ARM64_PMAP_SUBPAGE_L1__ 1
+ 
++/* Dedicated TB520FU build tree. Select XNU's arm64e interfaces while
++ * retaining the standard Arm key registers and the native SoC entropy. */
++#if defined(__arm64e__)
++#define HAS_APPLE_PAC 1
++#define HAS_LAPIS_PAUTH 1
++#endif
++
+ /* Native ARMv8.1+ targets select PAN explicitly; the original A53 target has none. */
+ #if defined(XNU_NATIVE_PAN) && XNU_NATIVE_PAN
+ #define __ARM_PAN_AVAILABLE__      1
+diff --git a/osfmk/arm64/pac_asm.h b/osfmk/arm64/pac_asm.h
+--- a/osfmk/arm64/pac_asm.h
++++ b/osfmk/arm64/pac_asm.h
+@@ -42,6 +42,10 @@
+ #include "assym.s"
+ 
+ #if defined(HAS_APPLE_PAC)
++
++#if HAS_LAPIS_PAUTH
++#include <arm64/LapisPAuthAsm.h>
++#endif
+ 
+ 
+ /* BEGIN IGNORE CODESTYLE */
+@@ -146,6 +150,9 @@
+  *   tmp2 - scratch register
+  */
+ .macro PAC_INIT_KEY_STATE	tmp, tmp2
++#if HAS_LAPIS_PAUTH
++	LAPIS_PAC_START
++#endif
+ #if HAS_PARAVIRTUALIZED_PAC
+ #if HIBERNATION
+ 	#error PAC_INIT_KEY_STATE is not implemented for HAS_PARAVIRTUALIZED_PAC && HIBERNATION
+diff --git a/osfmk/arm64/start.s b/osfmk/arm64/start.s
+--- a/osfmk/arm64/start.s
++++ b/osfmk/arm64/start.s
+@@ -892,3 +892,18 @@
+ //#include	"globals_asm.h"
+ 
+ /* vim: set ts=4: */
++
++#if HAS_LAPIS_PAUTH
++	.section __DATA_CONST,__const
++	.align 4
++	.private_extern EXT(lapis_el1_pac)
++LEXT(lapis_el1_pac)
++	.space (LAPIS_PAC_READY_OFFSET+8),0
++
++	.section __DATA,__data
++	.align 4
++	.private_extern EXT(lapis_boot_entropy)
++LEXT(lapis_boot_entropy)
++	.space LAPIS_BOOT_SEED_BYTES,0
++	.text
++#endif
+diff --git a/osfmk/arm64/locore.s b/osfmk/arm64/locore.s
+--- a/osfmk/arm64/locore.s
++++ b/osfmk/arm64/locore.s
+@@ -907,6 +907,9 @@
+ 
+ .macro EL0_64_VECTOR guest_label
+ 	stp		x0, x1, [sp, #-16]!					// Save x0 and x1 to the exception stack
++#if HAS_LAPIS_PAUTH
++	LAPIS_PAC_ENTRY
++#endif
+ #if __ARM_KERNEL_PROTECT__
+ 	mov		x18, #0 						// Zero x18 to avoid leaking data to user SS
+ #endif
+@@ -2063,6 +2066,9 @@
+ Lskip_eret_isb:
+ #endif /* ERET_NEEDS_ISB */
+ 
++#if HAS_LAPIS_PAUTH
++	LAPIS_PAC_EXIT
++#endif
+ 	/* Restore arm_saved_state64 */
+ 
+ 	// Skip x0, x1 - we're using them
+diff --git a/osfmk/arm/thread.h b/osfmk/arm/thread.h
+--- a/osfmk/arm/thread.h
++++ b/osfmk/arm/thread.h
+@@ -180,7 +180,11 @@
+ 	uint64_t                  reserved11;
+ #endif
+ 
++#if HAS_LAPIS_PAUTH
++	struct lapis_pac_state * XNU_PTRAUTH_SIGNED_PTR("machine_thread.lapis_pac") lapis_pac;
++#else
+ 	uint64_t                  reserved12;
++#endif
+ 
+ #if HAS_ARM_FEAT_SME
+ 	uint64_t                  tpidr2_el0;
+diff --git a/osfmk/arm64/genassym.c b/osfmk/arm64/genassym.c
+--- a/osfmk/arm64/genassym.c
++++ b/osfmk/arm64/genassym.c
+@@ -146,6 +146,10 @@
+ #if defined(HAS_APPLE_PAC)
+ 	DECLARE("TH_ROP_PID", offsetof(struct thread, machine.rop_pid));
+ 	DECLARE("TH_JOP_PID", offsetof(struct thread, machine.jop_pid));
++#if HAS_LAPIS_PAUTH
++	DECLARE("TH_LAPIS_PAC", offsetof(struct thread, machine.lapis_pac));
++	DECLARE("TH_LAPIS_PAC_DIVERSIFIER", ptrauth_string_discriminator("machine_thread.lapis_pac"));
++#endif
+ #endif /* defined(HAS_APPLE_PAC) */
+ #if CONFIG_XNUPOST
+ 	DECLARE("TH_EXPECTED_FAULT_HANDLER", offsetof(struct thread, machine.expected_fault_handler));
+diff --git a/osfmk/arm/machine_routines_apple.c b/osfmk/arm/machine_routines_apple.c
+--- a/osfmk/arm/machine_routines_apple.c
++++ b/osfmk/arm/machine_routines_apple.c
+@@ -249,6 +249,10 @@
+ #if HAS_PARAVIRTUALIZED_PAC
+ 	vmapple_pac_get_default_keys();
+ 	return vmapple_default_jop_pid;
++#elif HAS_LAPIS_PAUTH
++	/* Shared-region identifier. The hardware key is generated from a
++	 * separate per-boot master by lapis_pac_user_a. */
++	return 1;
+ #else
+ 	return 0;
+ #endif /* HAS_PARAVIRTUALIZED_PAC */
+diff --git a/osfmk/arm64/pcb.c b/osfmk/arm64/pcb.c
+--- a/osfmk/arm64/pcb.c
++++ b/osfmk/arm64/pcb.c
+@@ -81,6 +81,10 @@
+ /* zone for debug_state area */
+ ZONE_DEFINE_TYPE(ads_zone, "arm debug state", arm_debug_state_t, ZC_NONE);
+ ZONE_DEFINE_TYPE(user_ss_zone, "user save state", arm_context_t, ZC_NONE);
++#if HAS_LAPIS_PAUTH
++#include <arm64/LapisPAuth.h>
++ZONE_DEFINE_TYPE(lapis_pac_zone, "Lapis thread PAuth", struct lapis_pac_state, ZC_NONE);
++#endif
+ #if HAVE_MACHINE_THREAD_MATRIX_STATE
+ static SECURITY_READ_ONLY_LATE(zone_t) matrix_ss_zone;
+ #endif
+@@ -602,6 +606,12 @@
+ 
+ 	if (task != kernel_task) {
+ 		/* If this isn't a kernel thread, we'll have userspace state. */
++#if HAS_LAPIS_PAUTH
++		struct lapis_pac_state *domain = zalloc_flags(lapis_pac_zone, Z_WAITOK | Z_ZERO | Z_NOFAIL);
++		zone_require(lapis_pac_zone, domain);
++		lapis_pac_prepare(domain, thread->machine.jop_pid, thread->machine.rop_pid);
++		thread->machine.lapis_pac = domain;
++#endif
+ 		arm_context_t *contextData = zalloc_flags(user_ss_zone,
+ 		    Z_WAITOK | Z_NOFAIL);
+ 
+@@ -630,6 +640,9 @@
+ 		}
+ 	} else {
+ 		thread->machine.upcb = NULL;
++#if HAS_LAPIS_PAUTH
++		thread->machine.lapis_pac = NULL;
++#endif
+ 		thread->machine.uNeon = NULL;
+ 		thread->machine.contextData = NULL;
+ 	}
+@@ -757,6 +770,13 @@
+ 	arm_context_t *thread_user_ss;
+ 
+ 	if (thread->machine.contextData) {
++#if HAS_LAPIS_PAUTH
++		struct lapis_pac_state *domain = thread->machine.lapis_pac;
++		zone_require(lapis_pac_zone, domain);
++		thread->machine.lapis_pac = NULL;
++		cc_clear(sizeof(*domain), domain);
++		zfree(lapis_pac_zone, domain);
++#endif
+ 		/* Disassociate the user save state from the thread before we free it. */
+ 		thread_user_ss = thread->machine.contextData;
+ 		thread->machine.upcb = NULL;
+diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
+--- a/osfmk/arm64/machine_routines.c
++++ b/osfmk/arm64/machine_routines.c
+@@ -2859,6 +2859,9 @@
+ 	return current_thread_fast();
+ }
+ 
++#if HAS_LAPIS_PAUTH
++#include <arm64/LapisPAuth.inc>
++#endif
+ #if defined(HAS_APPLE_PAC)
+ uint8_t
+ ml_task_get_disable_user_jop(task_t task)
+@@ -2949,6 +2952,13 @@
+ ml_thread_set_jop_pid(thread_t thread, task_t task)
+ {
+ 	thread->machine.jop_pid = task->jop_pid;
++#if HAS_LAPIS_PAUTH
++	struct lapis_pac_state *domain = thread->machine.lapis_pac;
++	if (__improbable(domain == NULL)) {
++		panic("No PAuth state for user thread");
++	}
++	lapis_pac_user_a(task->jop_pid, domain->jump);
++#endif
+ }
+ #endif /* defined(HAS_APPLE_PAC) */
+ 
+diff --git a/osfmk/arm64/machine_routines_asm.s b/osfmk/arm64/machine_routines_asm.s
+--- a/osfmk/arm64/machine_routines_asm.s
++++ b/osfmk/arm64/machine_routines_asm.s
+@@ -107,6 +107,28 @@
+ 	.globl EXT(ml_enable_user_jop_key)
+ LEXT(ml_enable_user_jop_key)
+ 	ARM64_PROLOG
++#if HAS_LAPIS_PAUTH
++	/* The pmap interface masks interrupts before entry. Preserve every
++	 * DAIF bit and restore the kernel A registers before unmasking.
++	 * The authenticated return stack uses the EL1 B key throughout. */
++	ARM64_STACK_PROLOG
++	stp	x29, x30, [sp, #-64]!
++	mov	x29, sp
++	mrs	x2, DAIF
++	str	x2, [sp, #16]
++	msr	DAIFSet, #15
++	add	x1, sp, #32
++	bl	EXT(lapis_pac_user_a)
++	add	x1, sp, #32
++	LAPIS_INSTALL_A x1,x2
++	isb
++	mov	x2, xzr
++	stp	xzr, xzr, [sp, #32]
++	stp	xzr, xzr, [sp, #48]
++	ldr	x0, [sp, #16]
++	ldp	x29, x30, [sp], #64
++	ARM64_STACK_EPILOG
++#endif
+ #if HAS_PARAVIRTUALIZED_PAC
+ 	mov 	x2, x0
+ 	MOV64	x0, VMAPPLE_PAC_SET_EL0_DIVERSIFIER_AT_EL1
+@@ -124,6 +146,14 @@
+ 	.globl EXT(ml_disable_user_jop_key)
+ LEXT(ml_disable_user_jop_key)
+ 	ARM64_PROLOG
++#if HAS_LAPIS_PAUTH
++	LAPIS_PAC_ADDRESS x2, EXT(lapis_el1_pac)
++	LAPIS_INSTALL_A x2,x3
++	isb
++	mov	x3, xzr
++	msr	DAIF, x1
++	ret
++#endif
+ #if HAS_PARAVIRTUALIZED_PAC
+ 	mov 	x2, x1
+ 	MOV64	x0, VMAPPLE_PAC_SET_EL0_DIVERSIFIER_AT_EL1
+diff --git a/osfmk/prng/prng_random.c b/osfmk/prng/prng_random.c
+--- a/osfmk/prng/prng_random.c
++++ b/osfmk/prng/prng_random.c
+@@ -74,6 +74,18 @@
+ 		 */
+ 		panic("Expected %u seed bytes from bootloader, but got %u.\n", request_size, n);
+ 	}
++#if HAS_LAPIS_PAUTH
++	/* The ADT on disk is static. Combine independent, freshly read bytes
++	 * with the complete loader seed and immediately erase the handoff. */
++	extern uint8_t lapis_boot_entropy[256];
++	if (request_size != sizeof(lapis_boot_entropy)) {
++		panic("Lapis bootstrap entropy size");
++	}
++	for (uint32_t i = 0; i < request_size; i++) {
++		dst[i] ^= lapis_boot_entropy[i];
++	}
++	cc_clear(sizeof(lapis_boot_entropy), lapis_boot_entropy);
++#endif
+ }
+ 
+ #if defined(__x86_64__)
+@@ -183,7 +195,7 @@
+ 	cc_clear(sizeof(combined_input), combined_input);
+ 
+ 	cc_clear(BOOTLOADER_ENTROPY_REQUEST_SIZE, bootloader_rand);
+-	cc_clear(BOOTLOADER_ENTROPY_REQUEST_SIZE, native_rand);
++	cc_clear(sizeof(native_rand), native_rand);
+ }
+ 
+ #define EARLY_RANDOM_STATE_STATIC_SIZE (264)

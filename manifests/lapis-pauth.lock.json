@@ -1,0 +1,55 @@
+{
+  "target": "TB520FU_PRC",
+  "files": {
+    "pexpert/pexpert/arm64/BCM2837.h": [
+      "72f19d77aeae88bbf67c75091f0041388fc41192ee5181d49d238889929c8d51",
+      "f848e0dfaa125318c20cab12a905559301e53b2b63d71643fd6d8a64f6cf916a"
+    ],
+    "osfmk/arm64/pac_asm.h": [
+      "9a592e802ead6ff3ad69bfa3d2e142057c6c60ff9cb06769bdae59abe6792003",
+      "73c8facf3e079d73338c2b060c50185dedbed3202bfaa287143414c5af751b55"
+    ],
+    "osfmk/arm64/start.s": [
+      "115d15ee67b62c480b2122ced06bfd64e0151c514cf63a2cd578a1feff19548d",
+      "215af548ddd6d55326b899fb35413a00d102a68c21352abfb7fb22300e950f27"
+    ],
+    "osfmk/arm64/locore.s": [
+      "e18b09d48981bdaec5dbdf43e47f223d953e5b65727e7ba199570b7a10cd6124",
+      "b388f89d91326fb26d8bca85156b0b0d549b67417188c0d6bdae4312c571f973"
+    ],
+    "osfmk/arm/thread.h": [
+      "577387330636febfb4618a0b6ae38bef0c6506ed7ac0ebb1137235336b77799b",
+      "84b4927ddf287c26aa1467eb20612c9bab2a0d6611b5ed436b2c373c2f8a50ca"
+    ],
+    "osfmk/arm64/genassym.c": [
+      "4d44c588f045d21d0209647c4d366629896c34263c6545d2d4872962e132d27e",
+      "acc07e69186c2f0ad6637339081cb497172795ba14e0307df30c7504f4052804"
+    ],
+    "osfmk/arm/machine_routines_apple.c": [
+      "a9cb56de967f71791aed2fb5f87bcc958b03239a06d825286b3796ec4005e1b4",
+      "07e0cf7dfb7748781fda163d41eb6c54b72dc36cfa4bc7e122ef555ad6787c15"
+    ],
+    "osfmk/arm64/pcb.c": [
+      "c613043ca556468a25f51c6711efac6d98250efec64c49cc0839c4dc11d313be",
+      "c2db5ec3e9882e324edfd1f526c824e41402cb58e0f18d06de891a5b83f6b4cb"
+    ],
+    "osfmk/arm64/machine_routines.c": [
+      "a1eb04ef6e17b597fbfedc41ff84558dcda18768fdb4f59f0dda242f9267800e",
+      "c43af9883140ef3cf0fded896a64c998d740dc4040bcc98992337cdc2829ddd7"
+    ],
+    "osfmk/arm64/machine_routines_asm.s": [
+      "33150fdbd4af38b3a182e6dd317779e95ced790a6382efa53d345d66bac68420",
+      "f36d68f39b8e483329c457c6a6b9e0531e04c18e3057adace58d177e80ddd2d9"
+    ],
+    "osfmk/prng/prng_random.c": [
+      "cc677a1bd2effd70dd55af8d907bfbd37594f0a9a1679e4a55875fec705d9a5f",
+      "d18217b94fff7ead9dd0b1fdec3cadda9af6955b2241e440e324847161bbe569"
+    ]
+  },
+  "patch": "6a677fd198a8898477225812d5af470fc34ca85bdb6374cbcc93ce655291a2af",
+  "headers": {
+    "LapisPAuth.h": "b029aa6933f83c0b9b6ad8357677d97e9fc6b4be5e15c9bbf78973138db59055",
+    "LapisPAuth.inc": "440fbe7b636d9327e05a15f076c7f75ed3ea9a7e6dbca9f52703c6c80dbc23a6",
+    "LapisPAuthAsm.h": "aa1ce9cb9a7e15bf835919560e10ecfc8f5251ec17da3e0f770f871ee7e01195"
+  }
+}

@@ -81,6 +81,25 @@ report=dict(target='tb520fu',stage='kernel-objects',make_exit=int(sys.argv[2]),o
             selected={},kernel_linked=False,prelinked=False,flashable=False)
 source=json.loads((work/'native-inputs.json').read_bytes())
 report['board_pmap_patch']=source['patches']['board:lapis-pmap-controllers']
+report['board_pauth_lock']=source['patches']['board:lapis-pauth']
+report['auth_objects']={}
+for unit in ('locore.o','start.o','pcb.o','machine_routines.o','machine_routines_asm.o','status.o'):
+    f=obj/'osfmk/DEVELOPMENT'/unit
+    if f.is_file():
+        data=f.read_bytes()
+        check_object(data,unit)
+        report['auth_objects'][unit]=hashlib.sha256(data).hexdigest()
+print('Lapis PAuth objects:',sorted(report['auth_objects']))
+fl=obj/'link.filelist'
+rows=[s.strip() for s in fl.read_text().splitlines() if s.strip()] if fl.is_file() else []
+missing=[s for s in rows if not Path(s).is_file()]
+report['link_inputs']=len(rows)
+report['missing_link_inputs']=len(missing)
+print('First link inputs',len(rows),'missing',len(missing),[Path(p).name for p in missing[:12]])
+report['first_link_reached']='Undefined symbols' in log or int(sys.argv[2])==0
+if 'Undefined symbols' in log:
+    names=sorted(set(re.findall(r'^\s+"(_[A-Za-z0-9_$.]+)", referenced from:',log,re.M)))
+    print('Unresolved at first link',len(names),names[:85])
 report['pmap_object']=None
 matches=list(obj.rglob('pmap.o'))
 if len(matches)==1:
@@ -100,7 +119,7 @@ if errors:
     for line in errors:
         match=re.search(r'([^/ :]+\.(?:c|cpp|s|S|h)):\d+:',line)
         source=match[1] if match else public(line)[:48]
-        if source in seen: continue
+        if source in seen and not re.search(r'(?:[Ll]apis|pmap\.c|machine_routines|locore\.s|\.s:\d+:|macr[o] instantiation|instantiation>)',line): continue
         print(public(line))
         seen.add(source)
         if len(seen)>=55: break
@@ -116,10 +135,18 @@ if [ "${2:-objects}" = drivers ]; then
     python3 "$ci_dir/native_drivers.py" --work "$work"
     exit 0
 fi
-if grep -Eq '(fatal )?error:|No rule to make|command not found|No such file or directory' "$work/kernel-compile.log"; then
+if grep -E '(fatal )?error:|No rule to make|command not found|No such file or directory' "$work/kernel-compile.log" | grep -Ev 'clang[^ ]*: error: linker command failed' >"$work/actual-errors.log"; then
     echo "Some kernel compilation units failed. The component test is not a kernel link."
     exit 1
 fi
+python3 - "$work/kernel-objects.json" <<'PY'
+import sys,json
+from pathlib import Path
+info=json.loads(Path(sys.argv[1]).read_bytes())
+if (not info['pmap_object'] or len(info['auth_objects'])!=6 or not info['first_link_reached']
+        or info['link_inputs']==0 or info['missing_link_inputs']):
+    raise SystemExit('Partial native kernel inputs. No component link attempted.')
+PY
 if [ "$code" -ne 0 ] && ! grep -q 'Undefined symbols' "$work/kernel-compile.log"; then
     echo "XNU did not reach the expected first link."
     exit "$code"
