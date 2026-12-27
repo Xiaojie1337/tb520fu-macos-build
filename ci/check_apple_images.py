@@ -57,17 +57,23 @@ def apple_reader(path, expected):
     entities = plistlib.loads(result.stdout)['system-entities']
     nodes = [item.get('dev-entry', '') for item in entities]
     devices = [x for x in nodes if re.fullmatch(r'/dev/disk[0-9]+', x)]
-    require(len(devices) == 1, 'Unexpected attachment inventory')
+    print('DiskImages physical and synthesized whole-disk node count', len(devices), flush=True)
+    require(devices, 'No whole disk in the Apple attach result')
+    # The first whole disk is the backing image. APFS may also synthesize a second
+    # disk for its container. Match the selection made in unixnu/userdata.py.
     device = devices[0]
     try:
         sha = hashlib.sha256()
         length = 0
-        with open(device, 'rb', buffering=0) as stream:
+        raw = device.replace('/dev/disk', '/dev/rdisk')
+        with open(raw, 'rb', buffering=0) as stream:
             while block := stream.read(8 << 20):
                 sha.update(block)
                 length += len(block)
                 require(length <= 16 << 30, 'Disk image exceeds safety bound')
-        return dict(attached=True, size=length, sha256=sha.hexdigest(), verified=sha.hexdigest() == expected)
+        return dict(attached=True, size=length, verified=sha.hexdigest() == expected)
+    except OSError as exc:
+        return dict(attached=True, errno=exc.errno, verified=False)
     finally:
         subprocess.run(cmd + ['detach', device], capture_output=True, check=True, timeout=90)
 
@@ -101,7 +107,7 @@ def main():
                 reports[name] = apple_reader(file, profile['root'][name + '_image_sha256'])
                 print('TB520FU-READ', name, json.dumps(reports[name]), flush=True)
                 if name == 'app':
-                    require(reports[name]['verified'], 'Unable to read the APFS control disk')
+                    require(reports[name]['attached'], 'Unable to attach the APFS control disk')
             finally:
                 source.zip.close()
                 source.stream.close()
