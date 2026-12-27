@@ -94,7 +94,10 @@ def build(tree,work,recipient):
         free=shutil.disk_usage(d).free
         print('Pinned tools ready. Free GiB:',free//2**30,flush=True)
         require(free>member['size']+14493417472+(2<<30),'Insufficient temporary disk space')
-        ctx=SimpleNamespace(board=profile,out_root=d)
+        # Ipsw.cache is out_root/ipsw/<build>. Keep the executable d/ipsw separate.
+        cache=d/'restore'
+        cache.mkdir()
+        ctx=SimpleNamespace(board=profile,out_root=cache)
         remote=getattr(ipsw,'Ipsw')(ctx,profile['ipsw']['url'])
         try:
             require(remote.remote and remote.stream.size==lock['ipsw_bytes'] and
@@ -145,6 +148,6 @@ if __name__=='__main__':
         build(args.tree.resolve(strict=True),Path(os.environ['RUNNER_TEMP']).resolve(strict=True),
               os.environ.pop('DATA_RECIPIENT'))
     except Exception as error:
-        print('Stopped at',type(error).__name__,str(error)[:100] if isinstance(error,ValueError) else
-              'line '+str(__import__('traceback').extract_tb(error.__traceback__)[-1].lineno))
+        frames=__import__('traceback').extract_tb(error.__traceback__)
+        print('Stopped at',type(error).__name__,[(Path(f.filename).name,f.lineno) for f in frames[-5:]])
         raise SystemExit(1) from None
