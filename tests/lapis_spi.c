@@ -6,6 +6,8 @@
 #include <string.h>
 static unsigned page, tick_count, writes, first, arm, complete, boot, ack, resets, frames, auto_busy;
 static uint8_t ram[0x200000], event[120];
+static unsigned armed, armed_at, arm_count, disarm_count, bad_arm, bad_report, accepted_fingers, accepted_pen;
+static unsigned managed;
 static uint8_t lapis_slave(uint8_t byte, size_t pos)
 {
     static unsigned reg;
@@ -55,7 +57,11 @@ static void lapis_transaction(const uint8_t *p,size_t n,int reading)
     if (addr==0x125860) { assert(n==2 && !p[1] && !auto_busy); complete++; }
     if (addr==0x125850) {
         if (p[1]==0xae) { assert(complete && n==2); arm++; }
-        else { assert(p[1]==0x7b && p[2]==1 && n==3); ack++; }
+        else {
+            assert(p[1]==0x7b && p[2]==1 && n==3);
+            if (managed) assert(armed && frames==armed_at+1);
+            ack++;
+        }
     }
     if (addr==0x1fb50d) { assert(arm && p[1]==1); boot++; }
     memcpy(ram+addr,p+1,n-1);
@@ -73,6 +79,83 @@ static int reset(void *ctx,unsigned gpio,unsigned high)
     assert(ctx && gpio==161 && high==(resets%2));
     if (high) assert(tick_count>=3000);
     ++resets; return 0;
+}
+
+static int irq_gate(void *ctx,unsigned intid,unsigned pin,unsigned enable)
+{
+    assert(ctx && intid==240 && intid!=LAPIS_SPI_GIC+32 && pin==162);
+    if (enable) {
+        assert(!armed);
+        armed=1; armed_at=frames;
+        arm_count++;
+        if (bad_arm) return -5;
+    } else {
+        assert(armed); armed=0; disarm_count++;
+    }
+    return 0;
+}
+
+static int report(void *ctx,const uint8_t *data,unsigned len)
+{
+    assert(ctx && data);
+    if (bad_report) return -5;
+    if (len==TB710FU_HID_TOUCH_BYTES) {
+        assert(data[0]==TB710FU_HID_TOUCH_REPORT_ID);
+        if (!armed) assert(data[61]==1 && data[1]==2 && data[2]==1);
+        accepted_fingers++;
+    } else {
+        assert(len==TB710FU_HID_PEN_BYTES && data[0]==TB710FU_HID_PEN_REPORT_ID);
+        accepted_pen++;
+    }
+    return 0;
+}
+
+static void lifecycle(struct sim *sim,struct geni_spi *spi,struct lapis_se se,const uint8_t *data)
+{
+    struct lapis_input in={.spi=spi,.se=se,.firmware=data,.bytes=245760,.sink=sim,
+                           .gate=irq_gate,.report=report};
+    managed=1;
+    unsigned before=writes;
+    assert(!lapis_input_notify(&in,0,0,0,0) && !lapis_input_notify(&in,1,0,0,120));
+    assert(!lapis_input_notify(&in,1,1,1,120));
+    assert(!armed && writes==before && lapis_input_event(&in)==TB710FU_NVT_ERR_STATE);
+    memset(event,0,sizeof(event));
+    event[0]=9; event[64]=247; event[65]=255; event[78]=1;
+    assert(!lapis_input_notify(&in,1,1,0,120));
+    assert(armed && in.running && in.touch.pen_enabled && in.touch.events.down==1);
+    assert(accepted_fingers==1 && accepted_pen==1 && frames==armed_at+1);
+    before=writes;
+    assert(!lapis_input_notify(&in,1,1,0,120) && writes==before);
+    event[64]^=1;
+    assert(!lapis_input_event(&in) && accepted_fingers==1 && accepted_pen==2);
+    event[64]^=1;
+    assert(!lapis_input_notify(&in,1,1,1,120));
+    assert(!armed && !in.running && accepted_fingers==2 && !in.touch.events.down);
+    before=frames;
+    assert(lapis_input_event(&in)==TB710FU_NVT_ERR_STATE && before==frames);
+    assert(!lapis_input_notify(&in,0,1,0,120) && !armed);
+    assert(!lapis_input_notify(&in,1,1,0,120) && armed && arm_count==2);
+    before=boot;
+    assert(!lapis_input_notify(&in,1,1,0,144) && boot==before+1 && arm_count==3);
+    memset(event,0xfd,6);
+    before=boot;
+    for (unsigned i=0;i<10;i++) assert(!lapis_input_event(&in) && in.running && in.reloads==0);
+    assert(!lapis_input_event(&in) && armed && in.running && in.reloads==1 && boot==before+1);
+    memset(event,0,6);
+    event[64]=0;
+    assert(!lapis_input_event(&in) && in.touch.events.watchdog==0);
+    assert(!lapis_input_stop(&in) && !lapis_input_stop(&in) && arm_count==disarm_count);
+    bad_arm=1; before=frames;
+    assert(lapis_input_notify(&in,1,1,0,120)<0 && !armed && !in.running && frames==before+1);
+    bad_arm=0; bad_report=1;
+    assert(lapis_input_notify(&in,1,1,0,120)<0 && !armed && !in.running);
+    bad_report=0; before=writes;
+    assert(lapis_input_notify(&in,1,1,0,99)<0 && !armed && writes==before);
+    assert(!lapis_input_notify(&in,1,1,0,0) && armed && in.running);
+    assert(!lapis_input_stop(&in) && !armed && arm_count==disarm_count);
+    in.bytes--;
+    assert(lapis_input_notify(&in,1,1,0,120)<0 && !armed);
+    printf("PASS: GPIO162 INTID 240, first pending frame, both resume orders, suspend, 120/144 Hz reload, watchdog, IRQ rollback, HID sink failure, %u arm/disarm pairs\n",arm_count);
 }
 
 void test_spi(uint8_t *data)
@@ -108,6 +191,7 @@ void test_spi(uint8_t *data)
     for(unsigned i=0;i<11;i++) assert(!lapis_touch_read(&t,&r));
     assert((r.flags&LAPIS_RELOAD) && !t.active && !t.events.down);
     assert(lapis_touch_read(&t,&r)==TB710FU_NVT_ERR_STATE);
+    lifecycle(&sim,&spi,se,data);
     unsigned before=writes;
     assert(tb710fu_nvt_download_firmware(&t.chip,data,245759,&diag)==TB710FU_NVT_ERR_FW);
     data[245759]^=1;

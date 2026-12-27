@@ -190,8 +190,7 @@ def cdc_platform(s):
     # power-policy launch and no modification of SMMU stream mappings.
     s = span(s,'// RPMh and PM8550B','// Replay an osfmk',
              '// Lapis requires an existing firmware DMA route. Bulk OUT has no command handler.\n')
-    s = span(s,'extern void tb710fu_dump_procs(', 'extern void native_tb710fu_gop_display_start(')
-    s = span(s,'extern void tb710fu_a750_start(', 'extern volatile uint32_t armcpu_gic_ready;')
+    s = span(s,'extern void tb710fu_dump_procs(', 'extern volatile uint32_t armcpu_gic_ready;')
     s = span(s,'static char gRxLine[192];','static const char *gStage;')
     s = span(s,'static void cdc_smmu_write(', 'static void cdc_delay(')
     # Preserve Lapis factory eUSB2 tuning. Do not program the reference tablet's analog settings.
@@ -200,7 +199,18 @@ def cdc_platform(s):
 ''')
     s = span(s,'/* Host-to-device commands accepted', '// SM8650 USB30_PRIM block')
     s = span(s,'    // Once the route is open,','    cdc_refuse(cdc_smmu_tag(result));')
-    s = span(s,'    if (tb710fu_a750_start) {', '    if (!native_tb710fu_gop_display_start)')
+    # Lapis publishes the PE console directly. The reference board's display
+    # worker and its DPU register survey are unrelated to the log transport.
+    s = span(s,'/*\n * Display bring-up thread.', 'static volatile uint32_t gCdcHostYield')
+    s = span(s,'    /* weak_import resolves to address 0 when the driver',
+             '    cdc_log("TB710FU CDC: bcm flags=')
+    s = span(s,'        /* Queue the display thread immediately', '        unsigned previous = 0;')
+    s = span(s,'    } else {\n        /* The platform never came up,',
+             '    (void)thread_terminate(current_thread());', '    }\n')
+    s = span(s,'    /* pl95: arm the post-root settle deadline', '    thread_t worker = THREAD_NULL;')
+    s = span(s,'// Answered to the services hook', 'int tb710fu_cdc_owns_display(void)')
+    s = s.replace('int tb710fu_cdc_owns_display(void)', 'static int cdc_requested(void)')
+    s = once(s,'!tb710fu_cdc_owns_display()', '!cdc_requested()')
     s = span(s,'    /* Lift SM8650 CPU EPSS', '    int enabled = 0;')
     s = span(s,'/* Verbs the panic shell executes.', 'int tb710fu_cdc_panic_drain(')
     s = s[:s.index('// Called from halt_all_cpus()')]
@@ -209,9 +219,9 @@ def cdc_platform(s):
     s = once(s,'configured && !gPendingCmd &&','configured &&')
     s = once(s,'.on_rx = cdc_on_rx','.on_rx = NULL')
     s = s.replace('"TB710FU','"TB520FU').replace('tb710fu-cdc','tb520fu-cdc').replace('tb710fu-gop-settle','tb520fu-gop-settle')
-    s = s.replace('native_tb710fu_gop_display_start','native_tb520fu_gop_display_start')
     for forbidden in ('gPendingCmd','cdc_on_rx','_shell_', 'cdc_smmu_write','cdc_set_edl_cookie','cdc_smc4',
-                      'tb710fu_a750_start','TB710FU_CDC_REPEATER_TUNE_'):
+                      'tb710fu_a750_start','TB710FU_CDC_REPEATER_TUNE_','native_ufs_dpu_','gDisplay',
+                      'cdc_queue_display_thread','native_tb710fu_gop_display_start','tb710fu_cdc_owns_display'):
         check(forbidden not in s, 'Unexpected Lapis CDC code: '+forbidden)
     return s
 
@@ -269,7 +279,10 @@ def stage(dest, ref, ufs_repo, framework, fallback=None):
     adapt(touch/'Tb710fuNvt.c',nvt)
     adapt(touch/'Tb710fuNvt.h',nvt_header)
     adapt(touch/'Tb710fuHid.c',hid)
-    adapt(touch/'Tb710fuHid.h',lambda s:s.replace('3199','2943').replace('1999','1839'))
+    adapt(touch/'Tb710fuHid.h',lambda s:span(s,' * Both devices carry',' * Key layout',
+        ' * Lapis report 3 is 62 bytes. Ten records carry flags, ID, normalized X/Y\n'
+        ' * (0..32767) followed by one contact count at byte 61. Report 4 is the pen.\n'
+        ' *\n').replace('3199','2943').replace('1999','1839'))
     adapt(pkg/'Tb710fuCpuFreq.cpp',cpufreq)
     adapt(dest/'ufs/NativeUfs.cpp',ufs)
     adapt(dest/'ufs/RootLayout.h',ufslayout)

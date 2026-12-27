@@ -14,7 +14,8 @@ extern "C" {
 enum {
     LAPIS_SPI_BASE = 0xa90000, LAPIS_SPI_BYTES = 0x4000, LAPIS_SPI_GIC = 357,
     LAPIS_WRAPPER_BASE = 0xac0000, LAPIS_SPI_HZ = 9600000, LAPIS_CS = 0,
-    LAPIS_TS_RESET = 161, LAPIS_TS_IRQ = 162,
+    LAPIS_TS_RESET = 161, LAPIS_TS_IRQ = 162, LAPIS_TLMM_SPI = 208,
+    LAPIS_TS_INTID = LAPIS_TLMM_SPI + 32, LAPIS_PANEL_RESET = 133,
     LAPIS_TS_BYTES = 120, LAPIS_TS_WIRE = 122, LAPIS_FIRMWARE_BYTES = 245760,
     LAPIS_TOUCH = 1, LAPIS_PEN = 2, LAPIS_STATUS = 4, LAPIS_RELOAD = 8,
     LAPIS_TOUCH_BAD = 16, LAPIS_PEN_BAD = 32, LAPIS_BOOT = 64, LAPIS_WATCHDOG = 128
@@ -47,6 +48,24 @@ struct lapis_se {
     void *gpio_ctx;
     int (*drive_gpio)(void *ctx, unsigned pin, unsigned high);
 };
+// One serialized worker owns all fields. The primary TLMM handler only acknowledges
+// GPIO162 and wakes that worker. It must never make SPI transfers or deliver HID.
+struct lapis_input {
+    struct lapis_touch touch;
+    struct geni_spi *spi;
+    struct lapis_se se;
+    const uint8_t *firmware;
+    size_t bytes;
+    void *sink;
+    int (*gate)(void *, unsigned intid, unsigned pin, unsigned enable);
+    int (*report)(void *, const uint8_t *bytes, unsigned length);
+    unsigned running, armed, panel, bus, suspended, rate, reloads;
+    unsigned failures, last_flags, deliveries, pen_failures;
+    int fault;
+};
+int lapis_input_notify(struct lapis_input *, unsigned panel, unsigned bus, unsigned suspended, unsigned panel_hz);
+int lapis_input_event(struct lapis_input *);
+int lapis_input_stop(struct lapis_input *);
 int lapis_decode(struct lapis_events *, const uint8_t *, size_t, struct lapis_reports *);
 int lapis_touch_start(struct lapis_touch *, struct geni_spi *, const struct lapis_se *,
                       const uint8_t *verified_firmware, size_t size, struct tb710fu_nvt_dl_diag *);

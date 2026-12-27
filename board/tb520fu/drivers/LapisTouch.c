@@ -174,6 +174,101 @@ int lapis_touch_read(struct lapis_touch *t, struct lapis_reports *out)
     int r = tb710fu_nvt_read(&t->chip,TB710FU_NVT_EVENT_BUF,payload,sizeof(payload));
     if (r) { t->events.watchdog = 0; return r; }
     r = lapis_decode(&t->events,payload,sizeof(payload),out);
-    if (!r && (out->flags & LAPIS_RELOAD)) t->active = 0;
+    if (!r && (out->flags & LAPIS_RELOAD)) t->active = t->pen_enabled = 0;
     return r;
+}
+
+// Never submit a report with a failed checksum. A bad stylus frame does not
+// invalidate a good touch report from the same transaction, or vice versa.
+static int deliver(struct lapis_input *s, const struct lapis_reports *out)
+{
+    int status = 0;
+    s->last_flags = out->flags;
+    if (out->flags & LAPIS_TOUCH) {
+        if (s->report(s->sink,out->touch,sizeof(out->touch))) status = TB710FU_NVT_ERR_BUS;
+        else s->deliveries++;
+    }
+    if (out->flags & LAPIS_PEN) {
+        if (s->report(s->sink,out->pen,sizeof(out->pen))) status = TB710FU_NVT_ERR_BUS;
+        else s->deliveries++;
+    }
+    return status;
+}
+
+int lapis_input_stop(struct lapis_input *s)
+{
+    if (!s || !s->gate || !s->report) return TB710FU_NVT_ERR_PARAM;
+    int rc = 0;
+    s->running = 0;
+    if (s->armed) {
+        rc = s->gate(s->sink,LAPIS_TS_INTID,LAPIS_TS_IRQ,0);
+        if (!rc) s->armed = 0;
+    }
+    if (s->touch.events.down || s->touch.events.pen_in_range) {
+        struct lapis_reports out;
+        lapis_touch_release(&s->touch.events,&out);
+        if (deliver(s,&out) && !rc) rc = TB710FU_NVT_ERR_BUS;
+    }
+    s->touch.active = s->touch.pen_enabled = 0;
+    return rc;
+}
+
+static int fail_input(struct lapis_input *s, int fault)
+{
+    int stopped = lapis_input_stop(s);
+    s->failures++;
+    s->fault = stopped ? stopped : fault;
+    return s->fault;
+}
+
+int lapis_input_notify(struct lapis_input *s, unsigned panel, unsigned bus, unsigned suspended, unsigned hz)
+{
+    if (!s || !s->gate || !s->report || !s->firmware || s->bytes != LAPIS_FIRMWARE_BYTES ||
+        !s->spi || panel > 1 || bus > 1 || suspended > 1) return TB710FU_NVT_ERR_PARAM;
+    unsigned old_rate = s->rate;
+    s->panel = s->se.panel_ready = panel;
+    s->bus = s->se.clock_running = bus;
+    s->suspended = suspended;
+    s->rate = hz;
+    if (!panel || !bus || suspended) return lapis_input_stop(s);
+    // Zero indicates a still-active GOP panel without an observed refresh rate.
+    if (hz && hz != 30 && hz != 60 && hz != 90 && hz != 120 && hz != 144)
+        return fail_input(s,TB710FU_NVT_ERR_PARAM);
+    if (s->running && old_rate == hz) return 0;
+    int r = lapis_input_stop(s);
+    if (r) { s->fault = r; return r; }
+    struct tb710fu_nvt_dl_diag diag = {0};
+    r = lapis_touch_start(&s->touch,s->spi,&s->se,s->firmware,s->bytes,&diag);
+    if (r) return fail_input(s,r);
+    if (diag.partitions != 16 || diag.event_buf != TB710FU_NVT_EVENT_BUF || !s->touch.fw.valid)
+        return fail_input(s,TB710FU_NVT_ERR_FW);
+    // Arm before draining a possible already-low edge. A racing IRQ is serialized
+    // by the caller and can be handled after this read completes.
+    s->armed = 1;
+    r = s->gate(s->sink,LAPIS_TS_INTID,LAPIS_TS_IRQ,1);
+    if (r) return fail_input(s,r);
+    struct lapis_reports out;
+    if ((r=lapis_touch_read(&s->touch,&out)) || (r=deliver(s,&out)))
+        return fail_input(s,r);
+    if (lapis_touch_enable_pen(&s->touch)) s->pen_failures++;
+    s->running = 1;
+    s->fault = 0;
+    return 0;
+}
+
+int lapis_input_event(struct lapis_input *s)
+{
+    if (!s || !s->running || !s->armed || !s->bus || !s->panel || s->suspended)
+        return TB710FU_NVT_ERR_STATE;
+    struct lapis_reports out;
+    int r = lapis_touch_read(&s->touch,&out);
+    if (r || (r=deliver(s,&out))) return fail_input(s,r);
+    if (out.flags & LAPIS_RELOAD) {
+        r = lapis_input_stop(s);
+        if (r) { s->fault = r; return r; }
+        // One attempt per watchdog episode, never recurse through the IRQ path.
+        s->reloads++;
+        return lapis_input_notify(s,s->panel,s->bus,s->suspended,s->rate);
+    }
+    return 0;
 }
