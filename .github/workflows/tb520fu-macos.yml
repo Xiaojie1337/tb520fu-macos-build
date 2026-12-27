@@ -5,7 +5,7 @@ on:
       target:
         description: One bounded offline or Apple image compatibility check
         type: choice
-        options: [apple, objects]
+        options: [apple, objects, drivers]
         default: apple
 
 permissions:
@@ -39,7 +39,7 @@ jobs:
       - name: Check pinned components with native read-only DiskImages
         run: python3 ci/check_apple_images.py --tree .upstream
   objects:
-    if: inputs.target == 'objects' && github.repository == 'Xiaojie1337/tb520fu-macos-build' && github.ref == 'refs/heads/exp/pl001-tb520fu-board-inputs'
+    if: (inputs.target == 'objects' || inputs.target == 'drivers') && github.repository == 'Xiaojie1337/tb520fu-macos-build' && github.ref == 'refs/heads/exp/pl001-tb520fu-board-inputs'
     runs-on: macos-26
     timeout-minutes: 45
     env:
@@ -74,9 +74,15 @@ jobs:
           mkdir "$RUNNER_TEMP/native"
           python3 ci/prepare_native.py --fetch --work "$RUNNER_TEMP/native"
           python3 tools/verify/platform_check.py --adt-vendor "$RUNNER_TEMP/native/UniXNU" --dtc "$(command -v dtc)" --output build/tb520fu
+      - name: Stage pinned TB520FU drivers
+        if: inputs.target == 'drivers'
+        shell: bash
+        run: python3 ci/native_drivers.py --prepare --work "$RUNNER_TEMP/native"
       - name: Compile arm64e objects and platform libraries
         shell: bash
-        run: bash ci/kernel_objects.sh "$RUNNER_TEMP/native"
+        env:
+          BUILD_TARGET: ${{ inputs.target }}
+        run: bash ci/kernel_objects.sh "$RUNNER_TEMP/native" "$BUILD_TARGET"
       - name: Report the verified stage
         if: always()
         shell: bash
@@ -86,4 +92,7 @@ jobs:
           fi
           if test -s "$RUNNER_TEMP/native/kernel-objects.json"; then
             cat "$RUNNER_TEMP/native/kernel-objects.json"
+          fi
+          if test -s "$RUNNER_TEMP/native/native-drivers.json"; then
+            cat "$RUNNER_TEMP/native/native-drivers.json"
           fi

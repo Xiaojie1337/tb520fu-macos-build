@@ -2,6 +2,7 @@
 # TB520FU kernel compile pass. The first link lacks the external archives by design.
 set -euo pipefail
 work="$(cd "${1:?Supply a prepared kernel workspace}" && pwd)"
+ci_dir="$(cd "$(dirname "$0")" && pwd)"
 cd "$work/UniXNU"
 test -s "$work/native-inputs.json"
 export UNIXNU_XNU_ARCH=arm64e UNIXNU_IOS_VERSION=27.0 UNIXNU_XNU_TARGET=macosx
@@ -32,6 +33,16 @@ PY
 )"
     export DARWIN_TRIPLE=arm64e-apple-ios27.0 UNIXNU_SDK_VERSION=27.0
     unset CROSS_EXTRA_FLAGS
+    export TB520FU_SETUP_ROOT="$PWD/build/xnu"
+    export HOST_CODESIGN="$ci_dir/verify_linux_setup.py"
+    for dir in obj ios-obj; do
+        for name in config decomment installfile kextsymboltool replacecontents setsegname; do
+            exe="$TB520FU_SETUP_ROOT/$dir/SETUP/$name/$name"
+            if [ -x "$exe" ]; then
+                "$HOST_CODESIGN" -s - "$exe"
+            fi
+        done
+    done
 fi
 # Preserve the compiler result and diagnostics. A failed object is never treated as a kernel.
 export MAKEFLAGS=-k
@@ -64,15 +75,32 @@ for p in records:
 (work/'kernel-objects.json').write_text(json.dumps(report,indent=2)+'\n')
 print(json.dumps(report))
 if errors:
-    print('\n'.join(public(s) for s in errors[:20]))
+    seen=set()
+    for line in errors:
+        match=re.search(r'([^/ :]+\.(?:c|cpp|s|S|h)):\d+:',line)
+        source=match[1] if match else public(line)[:48]
+        if source in seen: continue
+        print(public(line))
+        seen.add(source)
+        if len(seen)>=55: break
 if len(report['selected']) != len(records):
     print('\n'.join(public(s) for s in log.splitlines()[-10:]))
     raise SystemExit('The required TB520FU driver compilation records are incomplete')
 PY
 python3 scripts/build-arm-driver.py ArmDTPlatform
 python3 scripts/build-arm-driver.py ArmCpu
-python3 scripts/build-libpthread-kernel.py
-if grep -Eq '(fatal )?error:|No rule to make' "$work/kernel-compile.log"; then
+if [ "${2:-objects}" = drivers ]; then
+    # Only the two real compile records are prerequisites for this independent
+    # driver target. The unmodified make code remains in both receipts.
+    python3 "$ci_dir/native_drivers.py" --work "$work"
+    exit 0
+fi
+if grep -Eq '(fatal )?error:|No rule to make|command not found|No such file or directory' "$work/kernel-compile.log"; then
     echo "Some kernel compilation units failed. The component test is not a kernel link."
     exit 1
 fi
+if [ "$code" -ne 0 ] && ! grep -q 'Undefined symbols' "$work/kernel-compile.log"; then
+    echo "XNU did not reach the expected first link."
+    exit "$code"
+fi
+python3 scripts/build-libpthread-kernel.py

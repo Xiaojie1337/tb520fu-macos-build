@@ -78,7 +78,8 @@ def prepare(work, online):
         require(link.resolve() == original, 'Conflicting XNU input path')
     checkout_if_missing(work/'headers8796', APPLE+'xnu', HEADERS, online)
     modules = ['drivers/ArmCpu', 'drivers/ArmDTPlatform', 'drivers/GopFramebuffer',
-               'drivers/QcomGeniSpi', 'drivers/DarwinBoot', 'kits/XnuPrelink']
+               'drivers/QcomGeniSpi', 'drivers/DarwinBoot', 'kits/XnuPrelink',
+               'drivers/RamBlock', 'drivers/VirtioMmioBlock', 'kits/VerifiedRoot']
     if online:
         git(up,'submodule','update','--init','--depth=1','--',*modules)
     for name in modules:
