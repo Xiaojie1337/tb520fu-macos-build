@@ -1,0 +1,143 @@
+TB520FU: select the remaining macOS 26C5035r KPIs and enforce the runtime profile
+Origin-Commit: 0c1bac3d51a3009dca1708b15a5198f4b43d057a
+Upstream-Ref: UniXNU/UniXNU@0c1bac3d51a3009dca1708b15a5198f4b43d057a
+
+--- a/bsd/kern/kern_cs.c
++++ b/bsd/kern/kern_cs.c
+@@ -665,6 +665,38 @@
+ 	return csblob ? csblob_get_cdhash(csblob) : NULL;
+ }
+ 
++void
++unrestrict_local_signing_cdhash_ext(
++	const cs_cdhash_ext_t *cdhash)
++{
++	if (cdhash && cdhash->length == CS_CDHASH_LEN) {
++		unrestrict_local_signing_cdhash(cdhash->hash);
++	}
++}
++
++void
++unrestrict_local_signing_cdhash_with_length(
++	const cs_cdhash_ext_t *cdhash)
++{
++	unrestrict_local_signing_cdhash_ext(cdhash);
++}
++
++/* This profile is valid exclusively for the XNU monitorless ABI.
++ * Never claim a command was handled or replace an active monitor. */
++#if CODE_SIGNING_MONITOR
++#error This board requires the native Image4 v2 provider on monitored kernels
++#endif
++void
++lapis_check_image4_profile(void)
++{
++	code_signing_monitor_type_t type;
++	code_signing_config_t flags;
++	code_signing_configuration(&type, &flags);
++	if (type != CS_MONITOR_TYPE_NONE || (flags & CS_CONFIG_CSM_ENABLED)) {
++		panic("Lapis: active code signing monitor requires its native Image4 v2 provider");
++	}
++}
++
+ /*
+  * Function: csblob_get_signer_type
+  *
+--- a/bsd/sys/code_signing.h
++++ b/bsd/sys/code_signing.h
+@@ -401,6 +401,16 @@
+ match_compilation_service_cdhash_with_length(
+ 	const cs_cdhash_ext_t *cdhash);
+ 
++void
++unrestrict_local_signing_cdhash_ext(
++	const cs_cdhash_ext_t *cdhash);
++
++void
++unrestrict_local_signing_cdhash_with_length(
++	const cs_cdhash_ext_t *cdhash);
++
++void lapis_check_image4_profile(void);
++
+ /**
+  * The kernel or the monitor environments allocate some data which is used by AppleImage4
+  * for storing critical system information such as nonces. AppleImage4 uses this API to
+--- a/libkern/image4/image4_v2.c
++++ b/libkern/image4/image4_v2.c
+@@ -7,6 +7,7 @@
+ #include <libkern/libkern.h>
+ #include <libkern/section_keywords.h>
+ 
++extern void lapis_check_image4_profile(void);
+ void image4_v2_interface_register(const void *interface);
+ 
+ #pragma mark Module Globals
+@@ -22,6 +23,7 @@
+ 	if (_image4_v2_interface) {
+ 		panic("libImage4_V2 interface already set");
+ 	}
++	lapis_check_image4_profile();
+ 	_image4_v2_interface = interface;
+ }
+ 
+@@ -42,12 +44,14 @@
+ int
+ image4_v2_set_nonce_digest(__unused const void *domain, __unused const void *digest, __unused size_t length)
+ {
++	lapis_check_image4_profile();
+ 	return IMAGE4_V2_MONITOR_FAILED;
+ }
+ 
+ int
+ image4_v2_roll_nonce(__unused const void *domain)
+ {
++	lapis_check_image4_profile();
+ 	return IMAGE4_V2_MONITOR_FAILED;
+ }
+ 
+@@ -57,6 +61,7 @@
+ 	if (a == NULL || a_length == 0 || b == NULL || b_length == 0) {
+ 		return IMAGE4_V2_INVALID;
+ 	}
++	lapis_check_image4_profile();
+ 	return IMAGE4_V2_MONITOR_FAILED;
+ }
+ 
+@@ -66,5 +71,6 @@
+ 	if (policy == NULL || length == 0) {
+ 		return IMAGE4_V2_INVALID;
+ 	}
++	lapis_check_image4_profile();
+ 	return IMAGE4_V2_MONITOR_FAILED;
+ }
+--- a/config/Libkern.exports
++++ b/config/Libkern.exports
+@@ -713,6 +713,10 @@
+ _image4_dlxk_link
+ _image4_dlxk_get
+ _image4_v2_interface_register
++_image4_v2_load_diavlo_root_ca
++_image4_v2_load_local_policy
++_image4_v2_roll_nonce
++_image4_v2_set_nonce_digest
+ _inet_ntop
+ _inflate
+ _inflateEnd
+--- a/config/Private.exports
++++ b/config/Private.exports
+@@ -904,6 +904,7 @@
+ _set_local_signing_public_key
+ _get_local_signing_public_key
+ _unrestrict_local_signing_cdhash
++_unrestrict_local_signing_cdhash_with_length
+ _kernel_image4_monitor_trap
+ _kernel_image4_storage_data
+ _kernel_image4_set_nonce
+@@ -1050,6 +1051,7 @@
+ _sysdiagnose_notify_user
+ _task_find_region_details
+ _task_get_platform_binary
++_task_get_sanitizer_config
+ _task_get_suspend_stats
+ _task_set_cs_auxiliary_info
+ _task_id_token_to_energy_id

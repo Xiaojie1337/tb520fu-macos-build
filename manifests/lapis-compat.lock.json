@@ -1,0 +1,59 @@
+{
+  "target": "TB520FU_PRC",
+  "source": "0c1bac3d51a3009dca1708b15a5198f4b43d057a",
+  "previous": "2d716a377c7aa499c6f301220ec82470752e6bcd1575a771b61ba3b458df2131",
+  "patches": {
+    "patches/xnu-12377/darwin26-kpi.patch": "ff00540665aadcf36caa3a42c81f6b2456d710171caf49a43146ceb42dd609a3",
+    "profiles/os/macos-27.3-26C5035r/patches/xnu-12377/macos-darwin26-kpi.patch": "329377813816cefb7546b7e3f79933dffe24ea5e75a4f4df569453137ee01781"
+  },
+  "series": "profiles/os/macos-27.3-26C5035r/patches/xnu/series",
+  "series_sha256": "5dc04b9260c323dade8a1c3398f32d6a9f89bf2808d1dbd45a7d1fd4ef1d73e3",
+  "include": [
+    "osfmk/kern/task.c",
+    "libkern/image4/image4_v2.c"
+  ],
+  "pre": {
+    "bsd/kern/kern_cs.c": "ae24c9fadede944f6d598dd64e01b6eec482e0aa886223a98cb0cfc3da7142da",
+    "bsd/sys/code_signing.h": "a577949df71fb7fc5cc58f3514f219247e7a060ec6944af74b0d4b5d256d6566",
+    "osfmk/kern/task.c": "f76e453fa002df0efcc3fc71335642e552120effa324072a4993d9e47524d4e9",
+    "libkern/image4/image4_v2.c": "679185e431c186ddcbce000f483241f8c3a0b4a5a08d7df14098141fe53794e6",
+    "config/Libkern.exports": "a7c88a4e59118e43fb0447d28a8efe92ab5bf3f2a1264ca1c72b572e2a986fff",
+    "config/Private.exports": "d993bf0d54f93cca7565fb5f9c5d709154683aad8368af30e002c29d880db9cd"
+  },
+  "upstream": {
+    "bsd/kern/kern_cs.c": "ae24c9fadede944f6d598dd64e01b6eec482e0aa886223a98cb0cfc3da7142da",
+    "bsd/sys/code_signing.h": "a577949df71fb7fc5cc58f3514f219247e7a060ec6944af74b0d4b5d256d6566",
+    "osfmk/kern/task.c": "712bddf264e835c1107083880a6e743472d41931bf4158efa54ee406241aaa49",
+    "libkern/image4/image4_v2.c": "b2278a142360a21223c1ce66bff436e71c5562d8c03510dd5de89b5a7dbbdd6a",
+    "config/Libkern.exports": "a7c88a4e59118e43fb0447d28a8efe92ab5bf3f2a1264ca1c72b572e2a986fff",
+    "config/Private.exports": "d993bf0d54f93cca7565fb5f9c5d709154683aad8368af30e002c29d880db9cd"
+  },
+  "board": "patches/xnu/core/0013-lapis-darwin26-profile.patch",
+  "board_sha256": "defcc2da2d5dad8e7cd3b9c7050b5583bc772c0c0c3d2e1c9a367d2ef7e03bc3",
+  "post": {
+    "bsd/kern/kern_cs.c": "f718ca82cfec3c3037948ed0761fd928318b1202de5ac61856c6a9677dff7bbd",
+    "bsd/sys/code_signing.h": "db784522e6a67f93a614be617b42e56c7f35765b908c25b5b893ac1ec516b341",
+    "osfmk/kern/task.c": "712bddf264e835c1107083880a6e743472d41931bf4158efa54ee406241aaa49",
+    "libkern/image4/image4_v2.c": "ac052b72fc1b86c4ca0c44aeb37efb691a9e517047597795e6e676d84fd7a2ff",
+    "config/Libkern.exports": "a7ef52a6d851ff4bef0f4c553ca4598fc2dd71144153cc75b74e83cbe009a204",
+    "config/Private.exports": "b806dc1bc1e3bed496fae6fda09aa64f41d166a0618209447a1969805b399e0e"
+  },
+  "preserved": {
+    "bsd/kern/kern_codesigning.c": "3bb99734fff4b7cbd678b369f9d6e2e740e2922ecfdc69b440a5d7644c57dfe8",
+    "bsd/sys/code_signing_internal.h": "515ae1f16af71f36a96e1acaf87d43475862cd65049c51a9caa4771e148eb717",
+    "osfmk/kern/task.h": "102b0b08628f94dbea11ed2577a3d13c5b3ee97aaf1f528bdfd5965e3640abc9",
+    "bsd/sys/spawn.h": "b34765529855f41b8d3598c1443065c67fcdcb8ad734ba6d60c8d255bc5d4379",
+    "bsd/sys/spawn_internal.h": "9c7a4e919053b0991784784c2da71cba60b7366a5e279edca630df66896d5eb3"
+  },
+  "exports": [
+    "_task_get_sanitizer_config",
+    "_unrestrict_local_signing_cdhash_with_length",
+    "_image4_v2_set_nonce_digest",
+    "_image4_v2_roll_nonce",
+    "_image4_v2_load_diavlo_root_ca",
+    "_image4_v2_load_local_policy"
+  ],
+  "profile": "macos-27.3-26C5035r",
+  "monitor": "none",
+  "monitor_commands_available": false
+}

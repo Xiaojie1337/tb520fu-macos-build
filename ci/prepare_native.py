@@ -238,6 +238,8 @@ def prepare(work, online, link=False):
         patches['board:lapis-driverkit']=prepare_kit(up,xnu)
         from lapis_mount import prepare_mount
         patches['board:lapis-volumes']=prepare_mount(up,xnu)
+        from lapis_compat import prepare_compat
+        patches['board:lapis-compat']=prepare_compat(up,xnu)
     # Feed the standard header preparer the Git blob metadata from the exact local trees.
     # Materialize only the omitted public TrustCache headers. Never query an unpinned tag.
     saved = cache/'sources'
