@@ -80,6 +80,8 @@ def image_info(path):
 
 def build(work,recipient):
     import lapis_input,lapis_driverkit
+    sys.path.insert(0,str(ROOT/'tools'))
+    import stage_store
     lapis_input.spec()
     lapis_driverkit.kit_spec()
     from lapis_geometry import IDENTITY,geometry_spec
@@ -90,6 +92,8 @@ def build(work,recipient):
     service_spec()
     inputs=json.loads((work/'native-inputs.json').read_bytes())
     drivers=json.loads((work/'native-drivers.json').read_bytes())
+    require(drivers['persistent']==stage_store.evidence(work/'native-lapis/NativeRamBlock.cpp',
+            work/'lapis-sources/ufs/NativeUfs.cpp'),'Wrong storage build')
     obj=json.loads((work/'kernel-objects.json').read_bytes())
     require(inputs['sources'][PROVIDER[0]]==PROVIDER[1] and inputs['sources'][UP]==LOCK['sources'][UP]
             and inputs['patches']['board:lapis-link']==digest(ROOT/'manifests/lapis-link.lock.json')
@@ -119,7 +123,9 @@ def build(work,recipient):
     require(info['uuid']==rawinfo['uuid'],'Kernel and profile artifact differ')
     for kernel in [native,raw]:
         lapis_input.check_link(kernel)
+        stage_store.inspect_binary(kernel)
         symbols=subprocess.check_output(['xcrun','nm','-gUj',kernel],text=True).splitlines()
+        require(all(symbols.count(n)==1 for n in stage_store.SYMBOLS),'Wrong linked storage API')
         require(all(symbols.count(n)==1 for n in EXPORTS),'Missing or duplicate VFS or DLIL definition')
         require(all(symbols.count(n)==1 for n in SERVICES),'Missing or duplicate service definition')
         require(symbols.count(lapis_driverkit.ENTRY)==symbols.count(lapis_driverkit.HANDLER)==1,
@@ -135,7 +141,7 @@ def build(work,recipient):
     report=dict(target='TB520FU_PRC',stage='native-link',run=int(os.environ['GITHUB_RUN_ID']),
                 commit=os.environ['GITHUB_SHA'],profile=LOCK['profile'],upstream=LOCK['sources'][UP],
                 kernel=info,noctf=rawinfo,post=post,archive_names=lapis_input.ARCHIVES,driver_sources=drivers['objects'],
-                input_abi=drivers['input_abi'],
+                input_abi=drivers['input_abi'],persistent=drivers['persistent'],
                 inputs=inputs,objects=obj,files={k:dict(sha256=digest(p),bytes=p.stat().st_size)
                     for k,p in files.items()},kernel_linked=True,prelinked=False,
                 flashable=False,hardware_verified=False)

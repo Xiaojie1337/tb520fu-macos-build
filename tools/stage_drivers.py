@@ -253,7 +253,7 @@ def adapt(path, fn):
     path.write_text('// Origin-Commit: '+REF+'\n// Target: TB520FU Lapis. Staged by tools/stage_drivers.py.\n'+data)
 
 
-def stage(dest, ref, ufs_repo, framework, fallback=None):
+def stage(dest, ref, ufs_repo, framework, fallback=None, *, persistent=False):
     check(not dest.exists() or not any(dest.iterdir()), 'Select empty stage')
     dest.mkdir(parents=True,exist_ok=True)
     pin(framework,UP)
@@ -288,7 +288,13 @@ def stage(dest, ref, ufs_repo, framework, fallback=None):
             subprocess.run(['git','apply',*args,str((dest/name).resolve())],cwd=dest/'ufs',check=True,env=env)
     pkg=dest/'package'
     touch=pkg/'Tb710fuInput'
-    adapt(pkg/'SourceStorage.cpp',source_storage)
+    def configured_storage(code):
+        result=source_storage(code)
+        if persistent:
+            return once(result,'Only the checked, volatile Data seed is supported on this board.',
+                        'Use the checked APFS seed with the dedicated Lapis store.')
+        return result
+    adapt(pkg/'SourceStorage.cpp',configured_storage)
     adapt(pkg/'Tb710fuUsbCdc/CdcDwc3.c',lambda s:s.replace('"TB710FU"','"TB520FU"').replace('"TB710FU XNU logs"','"TB520FU XNU logs"'))
     adapt(pkg/'Tb710fuUsbCdc/CdcXnu.c',cdc_platform)
     adapt(dest/'gop/NativeGOPPresenter.cpp',gop_platform)
@@ -300,7 +306,11 @@ def stage(dest, ref, ufs_repo, framework, fallback=None):
         ' * (0..32767) followed by one contact count at byte 61. Report 4 is the pen.\n'
         ' *\n').replace('3199','2943').replace('1999','1839'))
     adapt(pkg/'Tb710fuCpuFreq.cpp',cpufreq)
-    adapt(dest/'ufs/NativeUfs.cpp',ufs)
+    if persistent:
+        from stage_store import persistent_ufs
+        adapt(dest/'ufs/NativeUfs.cpp',lambda s:persistent_ufs(ufs(s)))
+    else:
+        adapt(dest/'ufs/NativeUfs.cpp',ufs)
     adapt(dest/'ufs/RootLayout.h',ufslayout)
     adapt(dest/'ufs/tests/RootLayout.cpp',lambda s:once(s.replace('= "userdata";','= "unixnu";')
         .replace('i<8;++i)entries[56+2*i]="userdata"[i]', 'i<6;++i)entries[56+2*i]="unixnu"[i]'),

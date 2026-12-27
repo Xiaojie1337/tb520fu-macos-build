@@ -16,6 +16,7 @@ from build_drivers import sources, include_flags
 from verify.macho_archive import verify as verify_archive
 import public_drivers
 import lapis_input
+import stage_store
 
 
 def module(p):
@@ -66,7 +67,7 @@ def prepare(work):
     checkout(ref,'limingerf/UniXNU-tb710fu',REF)
     checkout(work/'ShengUfs','UniXNU/ShengUfs',UFS)
     src=work/'lapis-sources'
-    metadata=stage(src,ref,work/'ShengUfs',framework)
+    metadata=stage(src,ref,work/'ShengUfs',framework,persistent=True)
     metadata['hooks']=apply_hooks(framework/'.cache/xnu-work')
     (work/'driver-inputs.json').write_text(json.dumps(metadata,indent=2)+'\n')
     print('Pinned TB520FU driver sources:',len(metadata['sources']),'files')
@@ -212,9 +213,8 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
     storage_flags=['-DNATIVE_UFS_SOURCE_API=1','-DNATIVE_VERIFIED_BLOCK=1',
                    '-DNATIVE_VERIFIED_BLOCK_MULTI_POLICY=1','-DNATIVE_VERIFIED_POLICY_HANDOFF=1',
                    '-DTB710FU_UFS_NO_BOOT_OBSERVER=1']
-    ram=volatile_driver(up,dest)
-    report['volatile_ramdisk_source']=sha(ram)
-    report['volatile_ramdisk_limit']=3<<30
+    ram=stage_store.persistent_driver(up,dest)
+    report['persistent']=stage_store.evidence(ram,src/'ufs/NativeUfs.cpp')
     storage_inc.append(up/'drivers/RamBlock')
     groups={
         'LapisBoard':sources(src),
@@ -295,6 +295,8 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
                     undefined=subprocess.check_output(['xcrun','nm','-u','-j',archive],text=True)
                     check('_boot_progress_poll' not in undefined.splitlines(),'Unwanted observer import')
                 defined=set(subprocess.check_output(['xcrun','nm','-g','-j','-U',archive],text=True).splitlines())
+                if family=='LapisStorage':
+                    check(stage_store.SYMBOLS<=defined,'Missing native storage and GPT APIs')
                 if family=='LapisInput':
                     missing=set(subprocess.check_output(['xcrun','nm','-u','-j',members[0]],text=True).splitlines())
                     deps={'_lapis_hid_power','_lapis_hid_publish','_lapis_hid_report','_lapis_hid_source_size',
