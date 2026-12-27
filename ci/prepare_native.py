@@ -228,6 +228,8 @@ def prepare(work, online, link=False):
     if link:
         patches['board:lapis-link']=prepare_link(up,xnu)
         patches['board:lapis-loader-memory']=prepare_loader_memory(up,xnu)
+        from lapis_geometry import prepare_geometry
+        patches['board:lapis-geometry']=prepare_geometry(up,xnu)
     # Feed the standard header preparer the Git blob metadata from the exact local trees.
     # Materialize only the omitted public TrustCache headers. Never query an unpinned tag.
     saved = cache/'sources'

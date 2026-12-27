@@ -91,6 +91,22 @@ for f in obj.rglob('*'):
 report=dict(target='tb520fu',stage='kernel-objects',make_exit=int(sys.argv[2]),objects=dict(counts),
             selected={},kernel_linked=False,prelinked=False,flashable=False)
 source=json.loads((work/'native-inputs.json').read_bytes())
+if 'board:lapis-geometry' in source['patches']:
+    definition_checks={'start.o':('-u','_lapis_bootstrap_user_l0'),
+                       'arm_vm_init.o':('-U','_lapis_bootstrap_user_l0'),
+                       'pmap.o':('-U','_lapis_kernel_pt_attr'),
+                       'stack.o':('-U','_unixnu_kernel_stack_shift')}
+    import subprocess
+    report['translation_inputs']={}
+    for unit,(mode,symbol) in definition_checks.items():
+        files=list(obj.rglob(unit))
+        if len(files)!=1:
+            raise SystemExit('Missing or duplicate translation unit '+unit)
+        symbols=subprocess.check_output(['xcrun','nm','-g','-j',mode,files[0]],text=True)
+        if symbols.splitlines().count(symbol)!=1:
+            raise SystemExit('Missing reference or definition '+unit+' '+symbol)
+        report['translation_inputs'][unit]=hashlib.sha256(files[0].read_bytes()).hexdigest()
+    print('Checked bootstrap L0, split pmap geometry and actual guarded-stack provider')
 report['board_pmap_patch']=source['patches']['board:lapis-pmap-controllers']
 report['board_pauth_lock']=source['patches']['board:lapis-pauth']
 report['auth_objects']={}

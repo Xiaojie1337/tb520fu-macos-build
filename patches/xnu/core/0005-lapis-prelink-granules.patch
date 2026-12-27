@@ -1,0 +1,28 @@
+Subject: [TB520FU] lapis prelink granules
+Origin-Commit: 4c507c15b5932aa0f6319bbe3704688d684a1dbd
+Upstream-Ref: UniXNU/UniXNU@0c1bac3d51a3009dca1708b15a5198f4b43d057a
+Original: patches/xnu/core/0008-tb710fu-prelink-overlap-no-hint.patch (029df81cee47880c38ac11310e01e17c43b6f6e9)
+
+diff --git a/osfmk/arm64/arm_vm_init.c b/osfmk/arm64/arm_vm_init.c
+index f03c10dfc3e7c860d490747973b009c2e1c37c94..bd948b65ebc6c8b558ac8a924fcc5e0ae6802315 100644
+--- a/osfmk/arm64/arm_vm_init.c
++++ b/osfmk/arm64/arm_vm_init.c
+@@ -1912,7 +1912,17 @@ noAuxKC:
+ 	 *
+ 	 * TEXT segment contains mach headers and other non-executable data. This will become RONX later.
+ 	 */
+-	arm_vm_page_granular_RNX(segTEXTB, segSizeTEXT, ARM64_GRANULE_ALLOW_BLOCK | ARM64_GRANULE_ALLOW_HINT);
++	/* A fileset may place the native __TEXT inside the coalesced kext TEXT.
++	 * That region is tightened again after the tables go live, without hints.
++	 * Keep both passes consistent for the overlapping native TEXT mapping.
++	 */
++	unsigned text_granule = ARM64_GRANULE_ALLOW_BLOCK;
++	if (segSizePRELINKTEXT == 0 || segSizeTEXT == 0 ||
++	    (segTEXTB >= segPRELINKTEXTB && segTEXTB - segPRELINKTEXTB >= segSizePRELINKTEXT) ||
++	    (segTEXTB < segPRELINKTEXTB && segPRELINKTEXTB - segTEXTB >= segSizeTEXT)) {
++		text_granule |= ARM64_GRANULE_ALLOW_HINT;
++	}
++	arm_vm_page_granular_RNX(segTEXTB, segSizeTEXT, text_granule);
+ 
+ 	/* Can DATACONST start out and stay RNX?
+ 	 * NO, stuff in this segment gets modified during startup (viz. mac_policy_init()/mac_policy_list)

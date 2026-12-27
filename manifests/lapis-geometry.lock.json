@@ -1,0 +1,169 @@
+{
+  "target": "TB520FU_PRC",
+  "source": "0c1bac3d51a3009dca1708b15a5198f4b43d057a",
+  "reference": "4c507c15b5932aa0f6319bbe3704688d684a1dbd",
+  "blobs": {
+    "patches/xnu/core/0003-tb710fu-kernel-stack-alignment.patch": "d41592c6c455c47eb9bf6019bcbf353c932811b9",
+    "patches/xnu/core/0008-tb710fu-prelink-overlap-no-hint.patch": "029df81cee47880c38ac11310e01e17c43b6f6e9",
+    "patches/xnu/core/0011-tb710fu-macos-user-va-pmap.patch": "aa01ae0a39830670fff8751014181bb4ec24e35b"
+  },
+  "patches": [
+    {
+      "from": "upstream",
+      "file": "patches/xnu-12377/native-modload-lock-order.patch",
+      "sha256": "3e0ab6401a83d43599d6b35abd211da2bc7d988834cd9e6521dd46ebe1c1bfe5",
+      "files": {
+        "libkern/c++/OSKext.cpp": [
+          "a472cc9ece3b918347e9fa6ceec1ed5fde73143c80b8a24f32b0d6b40aa5a239",
+          "f9b7b4c488e5399e7e6cf076855f214faeba81891e1eac9a1f25bd67a0c9a371"
+        ],
+        "libkern/c++/OSMetaClass.cpp": [
+          "6a019c97676762721668b98c7400c61b8a61769b38e54cfd025c2984197be3ef",
+          "3710727a83d531039049ce3859551b8fb3819ee7c545eccff0431bee8c96363a"
+        ]
+      }
+    },
+    {
+      "from": "upstream",
+      "file": "patches/xnu-12377/native-4k-shared-region-slide.patch",
+      "sha256": "076be2859a0a7cf31574995c4a985da13f7b914ec55724eb82ae11a19b800b13",
+      "files": {
+        "osfmk/vm/vm_shared_region_internal.h": [
+          "0f7e153b83dfd41e4be5815664a9dee89cc74e7f43f9474760d43fd234f9ab90",
+          "954de9105038ee66f62b4dcbb4ae266a1061e327364963c139c1f37402494c86"
+        ],
+        "osfmk/vm/vm_shared_region.c": [
+          "9418230b73f6be76ea29e07d3fe076a9cb0d74e21e36a1bbb2b6f62055f70c93",
+          "a3ce9eae5294472b70fd01e9096ccfb4dfee38e866bb2bc9c7a5c152c598aa8e"
+        ],
+        "osfmk/vm/vm_shared_region_pager.c": [
+          "9ccacb85ed27f49b669f68e225431f2bfaaac160af044650c8fe213479157299",
+          "3d658d57695f7e59b73b822c4b513cc8b2129f296c84eb2fde056e6ab9d42d6b"
+        ]
+      }
+    },
+    {
+      "from": "upstream",
+      "file": "patches/xnu-12377/darwin26-shared-region.patch",
+      "sha256": "2f936e9d87d2724f569e43e1847c13a3cd4859eb0ec0f8fbb6956ae1bd779723",
+      "files": {
+        "bsd/vm/vm_unix.c": [
+          "822a007542978158ddc0ad13ed8d8a2bcaef35cbb61a03dbd8a01625b9776861",
+          "8ad3d649c3617a1dfa2a6d2b758aae974ca9a62915603a8dc5308df3cc563457"
+        ]
+      }
+    },
+    {
+      "from": "upstream",
+      "file": "patches/xnu-12377/trustcache-runtime-layout.patch",
+      "sha256": "389238acb4e12e5ecdd11295aeb46ade69923439e76483250569e4155046432b",
+      "files": {
+        "bsd/kern/kern_trustcache.c": [
+          "3d33000984455d22459401bfae80f0d61d4847e0c403a62a44d1b662cb544ae2",
+          "460e3d289ff16d62eed4ad7b713eb52640a7108b449c3c85a6b04aba6589f383"
+        ]
+      }
+    },
+    {
+      "from": "upstream",
+      "file": "profiles/os/macos-27.3-26C5035r/patches/xnu-12377/macos-shared-region-size.patch",
+      "sha256": "8aa1567d533273ffc9eb8bbaa803a328c6bc1569434cecba25a2468aa6558ffc",
+      "files": {
+        "osfmk/mach/shared_region.h": [
+          "386b5a7d1c11f2b3a8a2cbb28b4ee5b2265e73d1be7bd3e6eb608007852d4d1f",
+          "2137f502cd16a47770592972b9cfc28b2aae93b0ed393ddd10c0fc5638e6bb09"
+        ]
+      }
+    },
+    {
+      "from": "upstream",
+      "file": "profiles/os/macos-27.3-26C5035r/patches/xnu-12377/macos-user-address-space.patch",
+      "sha256": "f28a535b4bd10accaa2e7d58d137e41a04e6d78619854112dd21c08bc55d5c53",
+      "files": {
+        "osfmk/mach/arm/vm_param.h": [
+          "26187787a868e33b75c2a5e5e289166ccf442589eac163f7d3e18954bfcf5d36",
+          "8d9cda0c968e45118a632b54636323ccb57f2b223aae8dd81280977b36ceb7e3"
+        ],
+        "osfmk/arm/pmap/pmap.c": [
+          "2c810be7a30c276a8892dd248aaf41df27fd111416e7afae869b82502835c391",
+          "96b943b5ca4e21ae649963297c1db7a687d35092b3e5d5b234eb40cc65a79be8"
+        ]
+      }
+    },
+    {
+      "from": "upstream",
+      "file": "profiles/os/macos-27.3-26C5035r/patches/xnu-12377/macos-4k-zone-va-budget.patch",
+      "sha256": "8f81d764410b4b4844edb67c6d919eedf23d7117bc06fbacb7536774d0fd1aac",
+      "files": {
+        "osfmk/kern/zalloc.c": [
+          "044573c5d1df1eb5bfa9083e76e78391728537f3611cea391c5bd059e20ea692",
+          "3e8abcf004e7a1234448dd485defc83b4bd48ddd5324b91867b4ee3da18e3db7"
+        ]
+      }
+    },
+    {
+      "from": "board",
+      "file": "patches/xnu/core/0004-lapis-stack.patch",
+      "sha256": "251b5ff252d543d42a5b6a729c682f235d91df73d8a4aad64a72f4a08fe9378b",
+      "files": {
+        "osfmk/kern/stack.c": [
+          "c1bfddf91ec4fcdc982f0edee755aaf1f384f7faa4b09f064131d124b439befe",
+          "3bab46e19a7d00de225706d80f9f18e5fa87ceaa314a5e05efd775bb06928ddf"
+        ]
+      }
+    },
+    {
+      "from": "board",
+      "file": "patches/xnu/core/0005-lapis-prelink-granules.patch",
+      "sha256": "21b43ff30815702e7dd0a45b8a36690fa192686774bb2522f11b86f850e43c9a",
+      "files": {
+        "osfmk/arm64/arm_vm_init.c": [
+          "c8b7760743aea9a8f72897a2053fb96658fd3a2effc328eaaa0a086714f3702e",
+          "1a5c15bddb4b6d2a0d06ebf8627b66a6503649f543a96afdfa0becd73eb4e567"
+        ]
+      }
+    },
+    {
+      "from": "board",
+      "file": "patches/xnu/core/0006-lapis-user-va.patch",
+      "sha256": "71048c8a2ab9693a97307b1d329ad94577221d110babb2c8e33b33bb9e5b2397",
+      "files": {
+        "osfmk/arm/pmap/pmap.c": [
+          "96b943b5ca4e21ae649963297c1db7a687d35092b3e5d5b234eb40cc65a79be8",
+          "a11962b3629b8932f675d34ac562a359f3b6e3984119e0d18fdd5af24897328c"
+        ],
+        "osfmk/arm/pmap/pmap_pt_geometry.h": [
+          "907e6976800f9fcc205590df56676861ab465bf05e75d0cc8b04923403de082a",
+          "ef925360fbe928cb08fe753b91b56707ff2898877af862848d527e5bcc0e8a36"
+        ],
+        "osfmk/arm64/arm_vm_init.c": [
+          "1a5c15bddb4b6d2a0d06ebf8627b66a6503649f543a96afdfa0becd73eb4e567",
+          "133188d5f809079e27132da0f210b04a904a20823cb4d6b3a2e12d26a734f981"
+        ],
+        "osfmk/arm64/proc_reg.h": [
+          "5bdb14d2cc33dfa5d771f81794dea0a961801331be519904c02fdc6141f57ab5",
+          "ba359842402bc79cb60234c8c3c10f07a896f5d3bb337bb26730b7d42da385bf"
+        ],
+        "osfmk/arm64/start.s": [
+          "215af548ddd6d55326b899fb35413a00d102a68c21352abfb7fb22300e950f27",
+          "874f27fb2fb561272097a41f456396a3f2b053186be8eb98d36960fda47d6b40"
+        ],
+        "osfmk/vm/vm_kern.c": [
+          "64934aabe377b26f020010b38fb976f4e845b9d0198707a82789e6868c31c531",
+          "80b3ee0e48204d965cb2bb2c8fbb36ea096e50c6b8f4a49b6558003504558201"
+        ]
+      }
+    },
+    {
+      "from": "board",
+      "file": "patches/xnu/core/0007-lapis-reset-affinity.patch",
+      "sha256": "e95d3a67de536909d416a693c4ca6fb07b530b8daab4b2be1da21e492c4f10d8",
+      "files": {
+        "osfmk/arm64/start.s": [
+          "874f27fb2fb561272097a41f456396a3f2b053186be8eb98d36960fda47d6b40",
+          "9cc671acba34a81c15dc32b5541e6e5319b92a2700a755e8770791999cd270f2"
+        ]
+      }
+    }
+  ]
+}

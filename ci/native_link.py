@@ -79,12 +79,15 @@ def image_info(path):
 
 
 def build(work,recipient):
+    from lapis_geometry import IDENTITY,geometry_spec
+    geometry_spec()
     inputs=json.loads((work/'native-inputs.json').read_bytes())
     drivers=json.loads((work/'native-drivers.json').read_bytes())
     obj=json.loads((work/'kernel-objects.json').read_bytes())
     require(inputs['sources'][PROVIDER[0]]==PROVIDER[1] and inputs['sources'][UP]==LOCK['sources'][UP]
             and inputs['patches']['board:lapis-link']==digest(ROOT/'manifests/lapis-link.lock.json')
             and inputs['patches']['board:lapis-loader-memory']==digest(ROOT/'manifests/lapis-loader-memory.lock.json')
+            and inputs['patches']['board:lapis-geometry']==IDENTITY
             and len(drivers['objects'])==29 and drivers['first_boot_archives']==ARCHIVES
             and drivers['driver_entry_points_resolved'] and not drivers['failed']
             and drivers['source_commit']==os.environ['GITHUB_SHA']
