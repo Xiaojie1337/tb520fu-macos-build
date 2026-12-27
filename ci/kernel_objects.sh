@@ -2,6 +2,12 @@
 # TB520FU kernel compile pass. The first link lacks the external archives by design.
 set -euo pipefail
 work="$(cd "${1:?Supply a prepared kernel workspace}" && pwd)"
+target="${2:-objects}"
+phase="${3:-all}"
+case "$target:$phase" in
+    objects:all|drivers:all|link:all|link:bootstrap|link:provider|link:namespace|link:platform|link:kernel|link:inspect) ;;
+    *) echo 'Unknown kernel target or phase'; exit 2 ;;
+esac
 ci_dir="$(cd "$(dirname "$0")" && pwd)"
 cd "$work/UniXNU"
 test -s "$work/native-inputs.json"
@@ -60,6 +66,7 @@ PY
         done
     done
 fi
+if [[ "$phase" = all || "$phase" = bootstrap ]]; then
 # Preserve the compiler result and diagnostics. A failed object is never treated as a kernel.
 export MAKEFLAGS=-k
 code=0
@@ -156,16 +163,29 @@ if [ "$code" -ne 0 ] && ! grep -q 'Undefined symbols' "$work/kernel-compile.log"
     exit "$code"
 fi
 unset MAKEFLAGS
-if [ "${2:-objects}" = link ]; then
+if [ "$target" = link ]; then
     python3 scripts/prepare-storage-headers.py
-    python3 scripts/build-corecrypto-14.py
-    python3 scripts/build-corecrypto-14.py --namespace
 fi
-python3 scripts/build-arm-driver.py ArmDTPlatform
-python3 scripts/build-arm-driver.py ArmCpu
-python3 scripts/build-libpthread-kernel.py
-if [ "${2:-objects}" = link ]; then
-    python3 "$ci_dir/native_drivers.py" --work "$work"
+fi
+test -s "$work/kernel-objects.json"
+if [ "$target" = link ]; then
+    if [[ "$phase" = all || "$phase" = provider ]]; then
+        python3 scripts/build-corecrypto-14.py
+    fi
+    if [[ "$phase" = all || "$phase" = namespace ]]; then
+        python3 scripts/build-corecrypto-14.py --namespace
+    fi
+fi
+if [[ "$phase" = all || "$phase" = platform ]]; then
+    python3 scripts/build-arm-driver.py ArmDTPlatform
+    python3 scripts/build-arm-driver.py ArmCpu
+    python3 scripts/build-libpthread-kernel.py
+    if [ "$target" = link ]; then
+        python3 "$ci_dir/native_drivers.py" --work "$work"
+    fi
+fi
+if [[ "$target" = link && ( "$phase" = all || "$phase" = kernel ) ]]; then
+    test -s "$work/native-drivers.json"
     export XNU_BOOTSTRAP=0
     export XNU_EXTRA_LD_ARCHIVES=""
     for group in LapisGOP LapisCDC LapisStorage LapisBoard; do
@@ -178,5 +198,8 @@ if [ "${2:-objects}" = link ]; then
         python3 "$ci_dir/native_link.py" --work "$work" --diagnose
         exit 1
     fi
+fi
+if [[ "$target" = link && ( "$phase" = all || "$phase" = inspect ) ]]; then
+    test -s "$work/native-link.log"
     python3 "$ci_dir/native_link.py" --work "$work"
 fi

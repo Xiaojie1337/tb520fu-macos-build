@@ -76,9 +76,15 @@ def volatile_driver(up,dest):
     pin(repo,'737f6dae119ef11990e77dc06bcead945098865e')
     source=repo/'NativeRamBlock.cpp'
     check(sha(source)=='772d47a069c50c9bf92f6c9292668340e005a61d996651033d9af2b6474b897c'
-          and sha(BOARD/'LapisVolatile.h')=='63c897513f8ef89ab6f1b40ab261ff4d357daf1ce6f6d717305acf5004782feb',
+          and sha(BOARD/'LapisVolatile.h')=='63c897513f8ef89ab6f1b40ab261ff4d357daf1ce6f6d717305acf5004782feb'
+          and sha(BOARD/'LapisSeed.h')=='5c43cd3cec240f934cf57f395618876b800779e3821473c51722ac14dc0cd20c',
           'Review RamBlock and volatile handoff source')
-    code=once(source.read_text(),'#include "DirectDisk.h"','#include "DirectDisk.h"\n#include "LapisVolatile.h"')
+    code=once(source.read_text(),'#include "DirectDisk.h"','#include "DirectDisk.h"\n#include "LapisVolatile.h"\n#include "LapisSeed.h"')
+    code=once(code,'  if(packed && range){map->release();return false;}',
+              '  const bool plainInput = range != nullptr;\n  if(packed && range){map->release();return false;}')
+    code=once(code,'  // Boot memory belongs to the loader/kernel;',
+              '  if (!lapisValidSeedWindow(packedInput, plainInput, physical, bytes)) return false;\n'
+              '  // Boot memory belongs to the loader/kernel;')
     code=once(code,'  uint64_t logical=bytes;', '''
   // No persistent fallback, only the packed seed explicitly marked ephemeral.
   if (!packedInput || !&native_ufs_store_mode || native_ufs_store_mode()) return false;
@@ -97,6 +103,7 @@ def volatile_driver(up,dest):
     code=once(code,'      big.bytes=logical;big.capacity=nonzero;',
               '      isBig=true;big.bytes=logical;big.capacity=nonzero;')
     code=once(code,'    memory=nullptr;\n  }else{','''
+    if (!lapisValidSeed(logical,seedHash)) return false;
     struct Tables {
       uint8_t **allocateZeroedTable(uint64_t count) {
         return static_cast<uint8_t **>(IOMallocZero(count*sizeof(uint8_t *)));

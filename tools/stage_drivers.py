@@ -173,6 +173,22 @@ def ufslayout(s):
     return s
 
 
+def source_storage(s):
+    s=s.replace('TB710FU SourceStorage','TB520FU SourceStorage')
+    # Fail before taking over the UFS controller if the handoff is absent or
+    # ambiguous. The RamBlock driver checks exact size, addresses and pages.
+    s=once(s,'    TB710FU_SS_STEP("gate-passed");','''    IORegistryEntry *dtMap = IORegistryEntry::fromPath("/chosen/memory-map", gIODTPlane);
+    const bool hasSeed = dtMap && dtMap->getProperty("PackedRAMDisk") && !dtMap->getProperty("RAMDisk");
+    OSSafeReleaseNULL(dtMap);
+    if (!hasSeed) panic("TB520FU SourceStorage: expected only the packed Data seed");
+    TB710FU_SS_STEP("gate-passed");''')
+    s=span(s,'    // Start the Data seed RAM disk after UFS','        TB710FU_SS_STEP("ramdisk-start-begin");',
+           '''    // Only the checked, volatile Data seed is supported on this board.
+    {
+''')
+    return s
+
+
 def ufs(s):
     s = once(s,'const char *gRootPartitionName = "userdata";','const char *gRootPartitionName = "unixnu";')
     s = span(s,'  static char rootPartition[32];','  native_ufs_probe_requested =', '''  // The Lapis bring-up target only mounts verified, read-only dedicated media.
@@ -272,7 +288,7 @@ def stage(dest, ref, ufs_repo, framework, fallback=None):
             subprocess.run(['git','apply',*args,str((dest/name).resolve())],cwd=dest/'ufs',check=True,env=env)
     pkg=dest/'package'
     touch=pkg/'Tb710fuInput'
-    adapt(pkg/'SourceStorage.cpp',lambda s:s.replace('TB710FU SourceStorage','TB520FU SourceStorage'))
+    adapt(pkg/'SourceStorage.cpp',source_storage)
     adapt(pkg/'Tb710fuUsbCdc/CdcDwc3.c',lambda s:s.replace('"TB710FU"','"TB520FU"').replace('"TB710FU XNU logs"','"TB520FU XNU logs"'))
     adapt(pkg/'Tb710fuUsbCdc/CdcXnu.c',cdc_platform)
     adapt(dest/'gop/NativeGOPPresenter.cpp',gop_platform)

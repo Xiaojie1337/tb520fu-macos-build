@@ -85,7 +85,7 @@ jobs:
     if: (inputs.target == 'objects' || inputs.target == 'drivers' || inputs.target == 'link') && github.repository == 'Xiaojie1337/tb520fu-macos-build' && github.ref == 'refs/heads/exp/pl001-tb520fu-board-inputs'
     # The host runs Xcode. Kernel and driver targets remain arm64e.
     runs-on: macos-26-intel
-    timeout-minutes: 45
+    timeout-minutes: ${{ inputs.target == 'link' && 90 || 45 }}
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
       HOMEBREW_NO_INSTALL_CLEANUP: '1'
@@ -127,11 +127,37 @@ jobs:
         shell: bash
         run: python3 ci/native_drivers.py --prepare --work "$RUNNER_TEMP/native"
       - name: Compile arm64e objects and platform libraries
+        if: inputs.target != 'link'
         shell: bash
         env:
           BUILD_TARGET: ${{ inputs.target }}
-          KERNEL_RECIPIENT: ${{ inputs.recipient }}
         run: bash ci/kernel_objects.sh "$RUNNER_TEMP/native" "$BUILD_TARGET"
+      - name: Compile XNU and audit all first-pass inputs
+        if: inputs.target == 'link'
+        timeout-minutes: 32
+        run: bash ci/kernel_objects.sh "$RUNNER_TEMP/native" link bootstrap
+      - name: Build and inspect the pinned provider
+        if: inputs.target == 'link'
+        timeout-minutes: 15
+        run: bash ci/kernel_objects.sh "$RUNNER_TEMP/native" link provider
+      - name: Isolate archive symbols and recheck the provider
+        if: inputs.target == 'link'
+        timeout-minutes: 15
+        run: bash ci/kernel_objects.sh "$RUNNER_TEMP/native" link namespace
+      - name: Compile platform, pthread and TB520FU driver archives
+        if: inputs.target == 'link'
+        timeout-minutes: 8
+        run: bash ci/kernel_objects.sh "$RUNNER_TEMP/native" link platform
+      - name: Link native XNU and check source integrity metadata
+        if: inputs.target == 'link'
+        timeout-minutes: 28
+        run: bash ci/kernel_objects.sh "$RUNNER_TEMP/native" link kernel
+      - name: Inspect Mach-O definitions and encrypt the native files
+        if: inputs.target == 'link'
+        timeout-minutes: 6
+        env:
+          KERNEL_RECIPIENT: ${{ inputs.recipient }}
+        run: bash ci/kernel_objects.sh "$RUNNER_TEMP/native" link inspect
       - name: Return only the encrypted native build
         if: success() && inputs.target == 'link'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
