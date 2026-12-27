@@ -42,8 +42,10 @@ def digest(path):
         return hashlib.file_digest(f,'sha256').hexdigest()
 
 
-def get_tools(directory):
+def get_tools(directory,only=None):
     for name,(url,expected,member) in TOOLS.items():
+        if only is not None and name not in only:
+            continue
         arc=directory/(name+'.tgz')
         subprocess.run(['/usr/bin/curl','--proto','=https','--proto-redir','=https','-fsSL','--retry','2',
                         '--max-time','200','https://github.com/'+url,'-o',arc],check=True,timeout=660)

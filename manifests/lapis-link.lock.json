@@ -1,0 +1,33 @@
+{
+  "target": "TB520FU_PRC",
+  "source": "0c1bac3d51a3009dca1708b15a5198f4b43d057a",
+  "patches": {
+    "public-missing-definitions": {
+      "sha256": "ab0bf398fff722610ecdd8a50db912fb8355d5a7f2775c6a5a715a6e366e2555",
+      "files": {
+        "osfmk/arm/machine_routines_common.c": [
+          "0daa6e6d9e1c6143d129ea45c73cad57aa06ba28fbf722e21c1486e6ca3c986b",
+          "16dbf57aec4733fbb6b375fffd9ac699ce9a5e07490e55179b5dfd0c9307feb0"
+        ],
+        "osfmk/arm/pmap/pmap.c": [
+          "a0df9476e78432350146b1e8c03df2be38bc0fec5aabdff3aaf7e016ae5f9836",
+          "2c810be7a30c276a8892dd248aaf41df27fd111416e7afae869b82502835c391"
+        ]
+      }
+    },
+    "native-security-init": {
+      "sha256": "03f8feda7480bd915ca19d1f040ed590c8474847de89b237914de3f6673b2943",
+      "files": {
+        "libkern/c++/OSKext.cpp": [
+          "9de4165fa6399f653e0bc5c1eeb0ac37af0e02f9f36655e96a749ec632547d2c",
+          "a472cc9ece3b918347e9fa6ceec1ed5fde73143c80b8a24f32b0d6b40aa5a239"
+        ]
+      }
+    }
+  },
+  "watch": {
+    "bsd/kern/kern_mib.c": "44c4406e8b18c35f5fcc6a6b6013db4121e7b6913a758fe824fee15e95a4b8f7",
+    "osfmk/arm/pmap/pmap.h": "617dfb4c4a7917a456e069eb26fa3094d513652ad518a4c793fa4ef4ed99b96a",
+    "osfmk/prng/prng_random.c": "d18217b94fff7ead9dd0b1fdec3cadda9af6955b2241e440e324847161bbe569"
+  }
+}

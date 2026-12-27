@@ -17,6 +17,10 @@ export XNU_BOOTSTRAP=1 XNU_BOOT_PROGRESS=0 ZERO_AR_DATE=1
 export XNU_ARM_DT_PLATFORM=1 XNU_ARMCPU=1 XNU_NATIVE_ARCH_TIMER=1 XNU_NATIVE_PAN=1
 export XNU_SOURCE_CORECRYPTO14=1 XNU_SOURCE_PTHREAD=1 XNU_CRYPTO_BOOTSTRAP=source
 export XNU_KERNEL_CHAINED_FIXUPS=1
+if [ "${2:-objects}" = link ]; then
+    export XNU_SOURCE_STORAGE=1 XNU_NATIVE_UFS=0 XNU_NATIVE_RAM_BLOCK=1
+    export XNU_DT_PANIC_REGION=1
+fi
 # Append the board selector to the baseline's own defaults.
 export XNU_EXTRA_CFLAGS="$(python3 - <<'PY'
 from pathlib import Path
@@ -127,9 +131,9 @@ if len(report['selected']) != len(records):
     print('\n'.join(public(s) for s in log.splitlines()[-10:]))
     raise SystemExit('The required TB520FU driver compilation records are incomplete')
 PY
-python3 scripts/build-arm-driver.py ArmDTPlatform
-python3 scripts/build-arm-driver.py ArmCpu
 if [ "${2:-objects}" = drivers ]; then
+    python3 scripts/build-arm-driver.py ArmDTPlatform
+    python3 scripts/build-arm-driver.py ArmCpu
     # Only the two real compile records are prerequisites for this independent
     # driver target. The unmodified make code remains in both receipts.
     python3 "$ci_dir/native_drivers.py" --work "$work"
@@ -151,4 +155,28 @@ if [ "$code" -ne 0 ] && ! grep -q 'Undefined symbols' "$work/kernel-compile.log"
     echo "XNU did not reach the expected first link."
     exit "$code"
 fi
+unset MAKEFLAGS
+if [ "${2:-objects}" = link ]; then
+    python3 scripts/prepare-storage-headers.py
+    python3 scripts/build-corecrypto-14.py
+    python3 scripts/build-corecrypto-14.py --namespace
+fi
+python3 scripts/build-arm-driver.py ArmDTPlatform
+python3 scripts/build-arm-driver.py ArmCpu
 python3 scripts/build-libpthread-kernel.py
+if [ "${2:-objects}" = link ]; then
+    python3 "$ci_dir/native_drivers.py" --work "$work"
+    export XNU_BOOTSTRAP=0
+    export XNU_EXTRA_LD_ARCHIVES=""
+    for group in LapisGOP LapisCDC LapisStorage LapisBoard; do
+        lib="$work/native-lapis/lib$group.a"
+        test -s "$lib"
+        XNU_EXTRA_LD_ARCHIVES="$XNU_EXTRA_LD_ARCHIVES -Wl,-force_load,$lib"
+    done
+    echo "Linking the native TB520FU kernel with four first-boot libraries"
+    if ! bash scripts/build-xnu-4k-baseline.sh >"$work/native-link.log" 2>&1; then
+        python3 "$ci_dir/native_link.py" --work "$work" --diagnose
+        exit 1
+    fi
+    python3 "$ci_dir/native_link.py" --work "$work"
+fi

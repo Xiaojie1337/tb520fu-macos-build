@@ -5,10 +5,10 @@ on:
       target:
         description: One bounded offline or Apple image compatibility check
         type: choice
-        options: [apple, objects, drivers, data]
+        options: [apple, objects, drivers, data, link]
         default: apple
       recipient:
-        description: Public age recipient for encrypted Data output
+        description: Public age recipient for encrypted Data or native kernel
         required: false
         type: string
 
@@ -82,7 +82,7 @@ jobs:
       - name: Check pinned components with native read-only DiskImages
         run: python3 ci/check_apple_images.py --tree .upstream
   objects:
-    if: (inputs.target == 'objects' || inputs.target == 'drivers') && github.repository == 'Xiaojie1337/tb520fu-macos-build' && github.ref == 'refs/heads/exp/pl001-tb520fu-board-inputs'
+    if: (inputs.target == 'objects' || inputs.target == 'drivers' || inputs.target == 'link') && github.repository == 'Xiaojie1337/tb520fu-macos-build' && github.ref == 'refs/heads/exp/pl001-tb520fu-board-inputs'
     # The host runs Xcode. Kernel and driver targets remain arm64e.
     runs-on: macos-26-intel
     timeout-minutes: 45
@@ -113,20 +113,34 @@ jobs:
           done
       - name: Check the public TB520FU build inputs
         shell: bash
+        env:
+          BUILD_TARGET: ${{ inputs.target }}
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/native"
-          python3 ci/prepare_native.py --fetch --work "$RUNNER_TEMP/native"
+          extra=""
+          if [ "$BUILD_TARGET" = link ]; then extra=--link; fi
+          python3 ci/prepare_native.py --fetch --work "$RUNNER_TEMP/native" $extra
           python3 tools/verify/platform_check.py --adt-vendor "$RUNNER_TEMP/native/UniXNU" --dtc "$(command -v dtc)" --output build/tb520fu
       - name: Stage pinned TB520FU drivers
-        if: inputs.target == 'drivers'
+        if: inputs.target == 'drivers' || inputs.target == 'link'
         shell: bash
         run: python3 ci/native_drivers.py --prepare --work "$RUNNER_TEMP/native"
       - name: Compile arm64e objects and platform libraries
         shell: bash
         env:
           BUILD_TARGET: ${{ inputs.target }}
+          KERNEL_RECIPIENT: ${{ inputs.recipient }}
         run: bash ci/kernel_objects.sh "$RUNNER_TEMP/native" "$BUILD_TARGET"
+      - name: Return only the encrypted native build
+        if: success() && inputs.target == 'link'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: tb520fu-link-${{ github.run_id }}
+          path: ${{ runner.temp }}/native/kernel.tar.age
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
       - name: Publish reviewed TB520FU driver objects
         if: success() && inputs.target == 'drivers'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

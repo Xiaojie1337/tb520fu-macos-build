@@ -15,6 +15,7 @@ LOCK = json.loads((ROOT/'manifests/baseline.lock.json').read_bytes())
 UP = 'UniXNU/UniXNU'
 APPLE = 'apple-oss-distributions/'
 HEADERS = 'aca3beaa3dfbd42498b42c5e5ce20a938e6554e5'  # xnu-8796.101.5
+PROVIDER = ('ONLYA/corecrypto-2023','11fba65b12d8830630e248dfa8344caf8b065f26')
 
 
 def git(folder, *cmd):
@@ -81,9 +82,37 @@ def prepare_pauth(xnu):
     return digest(path)
 
 
+def prepare_link(up,xnu):
+    path=ROOT/'manifests/lapis-link.lock.json'
+    require(digest(path)=='f883a5d47e2f77196e944f4f93d496ea3b55ba04f4d3060aed0bc9acbb8fe29e',
+            'Lapis link lock differs')
+    spec=json.loads(path.read_bytes())
+    require(spec['target']=='TB520FU_PRC' and spec['source']==LOCK['sources'][UP]
+            and list(spec['patches'])==['public-missing-definitions','native-security-init'],
+            'Unknown link source')
+    # ml_device_is_prod_fused is x86-style engineering-sample reporting only.
+    # It cannot be used to infer verified boot, attestation or hardware fuses.
+    for name,h in spec['watch'].items():
+        require(digest(xnu/name)==h,'Review link contract in '+name)
+    uses=git(xnu,'grep','-l','-w','ml_device_is_prod_fused','--','*.c','*.cpp').splitlines()
+    require(uses==['bsd/kern/kern_mib.c'],'Unexpected production status consumer')
+    for name,part in spec['patches'].items():
+        patch=up/'patches/xnu-12377'/(name+'.patch')
+        require(digest(patch)==part['sha256'],'Link patch changed: '+name)
+        for f,(before,_) in part['files'].items():
+            require(digest(xnu/f)==before,'Link preimage: '+f)
+        git(xnu,'apply','--check',patch)
+        git(xnu,'apply',patch)
+        git(xnu,'apply','--reverse','--check',patch)
+        for f,(_,after) in part['files'].items():
+            require(digest(xnu/f)==after,'Link postimage: '+f)
+    return digest(path)
+
+
 def checkout_if_missing(dest, repository, commit, online):
     if online and not dest.exists():
-        require(re.fullmatch(r'(?:UniXNU|apple-oss-distributions)/[a-zA-Z0-9_-]+', repository)
+        require((re.fullmatch(r'(?:UniXNU|apple-oss-distributions)/[a-zA-Z0-9_-]+', repository)
+                 or (repository,commit)==PROVIDER)
                 and re.fullmatch('[0-9a-f]{40}', commit), 'Unrecognized source')
         dest.mkdir()
         git(dest, 'init', '-q')
@@ -93,7 +122,7 @@ def checkout_if_missing(dest, repository, commit, online):
     check_source(dest, commit)
 
 
-def prepare(work, online):
+def prepare(work, online, link=False):
     up = work/'UniXNU'
     checkout_if_missing(up, UP, LOCK['sources'][UP], online)
     profile_path = f"profiles/os/{LOCK['profile']}/profile.toml"
@@ -122,6 +151,9 @@ def prepare(work, online):
             link.symlink_to(original, target_is_directory=True)
         require(link.resolve() == original, 'Conflicting XNU input path')
     checkout_if_missing(work/'headers8796', APPLE+'xnu', HEADERS, online)
+    if link:
+        checkout_if_missing(refs/'corecrypto-2023',*PROVIDER,online)
+        sources[PROVIDER[0]]=PROVIDER[1]
     modules = ['drivers/ArmCpu', 'drivers/ArmDTPlatform', 'drivers/GopFramebuffer',
                'drivers/QcomGeniSpi', 'drivers/DarwinBoot', 'kits/XnuPrelink',
                'drivers/RamBlock', 'drivers/VirtioMmioBlock', 'kits/VerifiedRoot']
@@ -172,6 +204,8 @@ def prepare(work, online):
         patches[row] = digest(path)
     patches['board:lapis-pmap-controllers']=prepare_lapis_pmap(xnu)
     patches['board:lapis-pauth']=prepare_pauth(xnu)
+    if link:
+        patches['board:lapis-link']=prepare_link(up,xnu)
     # Feed the standard header preparer the Git blob metadata from the exact local trees.
     # Materialize only the omitted public TrustCache headers. Never query an unpinned tag.
     saved = cache/'sources'
@@ -203,5 +237,6 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--work',required=True,type=Path)
     ap.add_argument('--fetch',action='store_true')
+    ap.add_argument('--link',action='store_true')
     args=ap.parse_args()
-    prepare(args.work.resolve(strict=True),args.fetch)
+    prepare(args.work.resolve(strict=True),args.fetch,args.link)
