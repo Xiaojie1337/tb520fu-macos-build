@@ -1,0 +1,84 @@
+Subject: [TB520FU] Select controllers present on SM8650 and scope PMAP feature declarations
+Origin-Commit: 4c507c15b5932aa0f6319bbe3704688d684a1dbd
+Upstream-Ref: UniXNU/UniXNU@0c1bac3d51a3009dca1708b15a5198f4b43d057a
+
+Use the same code signing feature condition as UniXNU non-apple-iommu-bootstrap.
+The original lockdown and unlockdown calls, conditions and panics stay intact.
+The SM8650 board does not instantiate the Apple ANS2 or UAT. Other boards
+retain the original includes and bootstrap call. No SMMU routing is changed.
+
+diff --git a/osfmk/arm/pmap/pmap.c b/osfmk/arm/pmap/pmap.c
+--- a/osfmk/arm/pmap/pmap.c
++++ b/osfmk/arm/pmap/pmap.c
+@@ -84,8 +84,15 @@
+ 
+ #include <arm64/proc_reg.h>
+ #include <pexpert/arm64/boot.h>
++/* SM8650 uses an Arm SMMU. Apple ANS2 and UAT have no platform devices here. */
++#if defined(XNU_LAPIS_SM8650) && XNU_LAPIS_SM8650
++#if defined(APPLE_ARM64_ARCH_FAMILY) || XNU_MONITOR_ANS2_SART || XNU_MONITOR_UAT_PPL
++#error "Lapis configuration conflicts with an Apple I/O memory controller"
++#endif
++#else
+ #include <arm64/ppl/sart.h>
+ #include <arm64/ppl/uat.h>
++#endif
+ 
+ #if defined(KERNEL_INTEGRITY_KTRR) || defined(KERNEL_INTEGRITY_CTRR) || defined(KERNEL_INTEGRITY_PV_CTRR)
+ #include <arm64/amcc_rorgn.h>
+@@ -2331,10 +2338,12 @@
+ 	 */
+ 	pmap_data_bootstrap();
+ 
++#if !defined(XNU_LAPIS_SM8650) || !XNU_LAPIS_SM8650
+ 	/**
+ 	 * Bootstrap any necessary SART data structures and values needed from the device tree.
+ 	 */
+ 	sart_bootstrap();
++#endif
+ 
+ 	/**
+ 	 * Don't make any assumptions about the alignment of avail_start before this
+@@ -4947,13 +4956,13 @@
+ 		if (pvh_ptep_is_iommu(pte_p)) {
+ #if XNU_MONITOR
+ 			if (__improbable(pvh_flags & PVH_FLAG_LOCKDOWN_MASK)) {
+-				panic("pmap_page_protect: ppnum 0x%x locked down, cannot be owned by iommu %p, pve_p=%p",
+-				    ppnum, ptep_get_iommu(pte_p), pve_p);
++				panic("pmap_page_protect: ppnum 0x%x locked down, cannot be owned by iommu PTE %p, pve_p=%p",
++				    ppnum, (void *)pte_p, pve_p);
+ 			}
+ #endif
+ 			if (remove && (options & PMAP_OPTIONS_COMPRESSOR)) {
+-				panic("pmap_page_protect: attempt to compress ppnum 0x%x owned by iommu %p, pve_p=%p",
+-				    ppnum, ptep_get_iommu(pte_p), pve_p);
++				panic("pmap_page_protect: attempt to compress ppnum 0x%x owned by iommu PTE %p, pve_p=%p",
++				    ppnum, (void *)pte_p, pve_p);
+ 			}
+ 			goto protect_skip_pve_pass1;
+ 		}
+@@ -6179,6 +6188,8 @@
+ 	pte |= ARM_PTE_AF;
+ 	return pte;
+ }
++
++MARK_AS_PMAP_TEXT static void pmap_phys_write_disable(vm_address_t va);
+ 
+ MARK_AS_PMAP_TEXT kern_return_t
+ pmap_enter_options_internal(
+@@ -12239,6 +12250,7 @@
+ #endif /* !XNU_MONITOR */
+ 
+ 
++#if PMAP_CS_PPL_MONITOR || PMAP_CS_INCLUDE_CODE_SIGNING
+ MARK_AS_PMAP_TEXT static inline void
+ pmap_cs_lockdown_pages(vm_address_t kva, vm_size_t size, bool ppl_writable)
+ {
+@@ -12258,6 +12270,7 @@
+ 	pmap_ppl_unlockdown_pages(kva, size, 0, ppl_writable);
+ #endif
+ }
++#endif /* PMAP_CS_PPL_MONITOR || PMAP_CS_INCLUDE_CODE_SIGNING */
+ 
+ /**
+  * Perform basic validation checks on the destination only and

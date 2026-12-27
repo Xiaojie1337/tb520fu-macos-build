@@ -17,6 +17,18 @@ export XNU_BOOTSTRAP=1 XNU_BOOT_PROGRESS=0 ZERO_AR_DATE=1
 export XNU_ARM_DT_PLATFORM=1 XNU_ARMCPU=1 XNU_NATIVE_ARCH_TIMER=1 XNU_NATIVE_PAN=1
 export XNU_SOURCE_CORECRYPTO14=1 XNU_SOURCE_PTHREAD=1 XNU_CRYPTO_BOOTSTRAP=source
 export XNU_KERNEL_CHAINED_FIXUPS=1
+# Append the board selector to the baseline's own defaults.
+export XNU_EXTRA_CFLAGS="$(python3 - <<'PY'
+from pathlib import Path
+import re
+text=Path('scripts/build-xnu-4k-baseline.sh').read_text()
+defaults=re.findall(r'^EXTRA_CFLAGS=\$\{XNU_EXTRA_CFLAGS:-(.+)\}$',text,re.M)
+if len(defaults)!=1 or not all(x.startswith('-Wno-') for x in defaults[0].split()):
+    raise SystemExit('Review upstream warning defaults')
+print(defaults[0]+' -DXNU_LAPIS_SM8650=1')
+PY
+)"
+[[ "$XNU_EXTRA_CFLAGS" == *-DXNU_LAPIS_SM8650=1 ]]
 export JOBS="${JOBS:-3}"
 export PYTHONPATH="$PWD/scripts"
 if [ "$(uname -s)" = Linux ]; then
@@ -67,6 +79,15 @@ for f in obj.rglob('*'):
         counts[f.relative_to(obj).parts[0]]+=1
 report=dict(target='tb520fu',stage='kernel-objects',make_exit=int(sys.argv[2]),objects=dict(counts),
             selected={},kernel_linked=False,prelinked=False,flashable=False)
+source=json.loads((work/'native-inputs.json').read_bytes())
+report['board_pmap_patch']=source['patches']['board:lapis-pmap-controllers']
+report['pmap_object']=None
+matches=list(obj.rglob('pmap.o'))
+if len(matches)==1:
+    data=matches[0].read_bytes()
+    check_object(data,'pmap.o')
+    report['pmap_object']=hashlib.sha256(data).hexdigest()
+print('Lapis pmap.o present:',bool(report['pmap_object']))
 for p in records:
     if p.is_file() and Path(str(p)+'.json').is_file():
         data = p.read_bytes()

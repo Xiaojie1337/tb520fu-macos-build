@@ -36,6 +36,27 @@ def check_source(folder, commit):
             f'Changed {folder.name} sources')
 
 
+def prepare_lapis_pmap(xnu):
+    """Keep Apple-only drivers conditional and preserve all page protection calls."""
+    path=xnu/'osfmk/arm/pmap/pmap.c'
+    patch=ROOT/'patches/xnu/core/0002-lapis-pmap-controllers.patch'
+    expected='ec0734c24545421e9e12e14f0fccffeee7f0e36b37c7e0d30f76781c7246fa33'
+    require(digest(patch)==expected and
+            digest(path)=='ed74744c3663dc663d4b0ee8988b93834102db06833948b9e82d84723cb55f82',
+            'Lapis pmap preimage or adapter changed')
+    before=path.read_text()
+    git(xnu,'apply','--check',patch)
+    git(xnu,'apply',patch)
+    git(xnu,'apply','--reverse','--check',patch)
+    after=path.read_text()
+    require(digest(path)=='a0df9476e78432350146b1e8c03df2be38bc0fec5aabdff3aaf7e016ae5f9836'
+            and all(before.count(t)==after.count(t)>0 for t in
+                    ('assert(', 'panic(', 'pmap_ppl_lockdown_pages(', 'pmap_ppl_unlockdown_pages(',
+                     'pmap_phys_write_disable(v);', 'sart_bootstrap();')),
+            'Unexpected pmap postimage')
+    return expected
+
+
 def checkout_if_missing(dest, repository, commit, online):
     if online and not dest.exists():
         require(re.fullmatch(r'(?:UniXNU|apple-oss-distributions)/[a-zA-Z0-9_-]+', repository)
@@ -125,6 +146,7 @@ def prepare(work, online):
         git(xnu, 'apply','--check',path2)
         git(xnu, 'apply',path2)
         patches[row] = digest(path)
+    patches['board:lapis-pmap-controllers']=prepare_lapis_pmap(xnu)
     # Feed the standard header preparer the Git blob metadata from the exact local trees.
     # Materialize only the omitted public TrustCache headers. Never query an unpinned tag.
     saved = cache/'sources'
