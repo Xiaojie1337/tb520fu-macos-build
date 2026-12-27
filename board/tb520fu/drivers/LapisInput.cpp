@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Origin-Commit: 4c507c15b5932aa0f6319bbe3704688d684a1dbd
-// Input is auxiliary until IOHIDFamily ABI and the private local firmware object
-// have been verified for this collection. All SPI and HID work is serialized.
+// Optional PRC Tianma input. A missing or invalid local addon disables input.
+// One worker serializes the SPI bus, HID reporting and power transitions.
 #include <IOKit/IODeviceMemory.h>
 #include <IOKit/IOService.h>
 #include <IOKit/IOLib.h>
@@ -14,11 +14,11 @@
 #include <mach/kmod.h>
 #include <pexpert/pexpert.h>
 #include "LapisPins.h"
+#include "LapisAddon.h"
 
 extern kmod_info_t g_kernel_kmod_info;
 extern "C" {
-extern const uint32_t native_touch_firmware_size;
-extern const uint8_t native_touch_firmware[];
+int native_ram_block_gpu_addon(const uint8_t **,uint64_t *);
 IOReturn armcpu_spi_share(uint32_t,void (*)(void *),void *);
 bool native_tb520fu_gop_ready(void);
 void lapis_hid_register(void) __asm__("__GLOBAL__sub_I_LapisHid.cpp");
@@ -44,6 +44,38 @@ struct Transport {
     struct lapis_input input;
 };
 static Transport device;
+static_assert(unsigned(LAPIS_NVT_LENGTH)==unsigned(LAPIS_FIRMWARE_BYTES),"Tianma firmware length");
+
+// libkern zlib needs explicit allocation callbacks. Keep lengths outside its workspace.
+static voidpf allocZ(voidpf, uInt count, uInt size)
+{
+    const uint64_t bytes=uint64_t(count)*size;
+    if (!bytes || bytes>1024*1024) return nullptr;
+    auto *raw=static_cast<uint8_t *>(IOMallocZeroData(bytes+16));
+    if (!raw) return nullptr;
+    __builtin_memcpy(raw,&bytes,sizeof(bytes));
+    return raw+16;
+}
+static void releaseZ(voidpf, voidpf p)
+{
+    if (!p) return;
+    auto *raw=static_cast<uint8_t *>(p)-16;
+    uint64_t bytes=0;
+    __builtin_memcpy(&bytes,raw,sizeof(bytes));
+    IOFreeData(raw,bytes+16);
+}
+static uint8_t *readFirmware()
+{
+    const uint8_t *addon=nullptr;
+    uint64_t n=0;
+    if (!native_ram_block_gpu_addon(&addon,&n)) return nullptr;
+    auto *buffer=static_cast<uint8_t *>(IOMallocData(LAPIS_NVT_LENGTH));
+    if (!buffer) return nullptr;
+    if (lapis_load_touch_resource(addon,n,buffer,LAPIS_NVT_LENGTH,allocZ,releaseZ,nullptr))
+        return buffer;
+    IOFreeData(buffer,LAPIS_NVT_LENGTH);
+    return nullptr;
+}
 
 static Region *map(uint32_t pa,uint32_t size)
 {
@@ -118,8 +150,7 @@ static bool setup()
     auto &in=device.input;
     in.spi=&device.spi;
     in.se={LAPIS_SPI_BASE,LAPIS_WRAPPER_BASE,0,19200000,0,0,&device.pins,lapis_set_reset};
-    in.firmware=native_touch_firmware;
-    in.bytes=native_touch_firmware_size;
+    in.bytes=LAPIS_NVT_LENGTH;
     in.sink=&device.pins;
     in.gate=[](void *ctx,unsigned id,unsigned pin,unsigned enable) -> int {
         return lapis_irq_gate(static_cast<lapis_pin_state *>(ctx),id,pin,enable);
@@ -192,7 +223,7 @@ static void run()
     for (unsigned i=0;i<100 && (!native_tb520fu_gop_ready() || !IOService::getResourceService());++i)
         IOSleep(50);
     if (!native_tb520fu_gop_ready() || !IOService::getResourceService() ||
-        native_touch_firmware_size!=LAPIS_FIRMWARE_BYTES || !family()) {
+        !device.input.firmware || !family()) {
         IOLog("TB520FU input dependencies unavailable\n");
         return;
     }
@@ -235,9 +266,15 @@ static void run()
     if (device.power) device.power->remove();
     lapis_hid_stop();
 }
-static void worker(void *,wait_result_t)
+static void worker(void *context,wait_result_t)
 {
+    auto *fw=static_cast<uint8_t *>(context);
+    device.input.firmware=fw;
     run();
+    // No interrupt handler accesses the firmware. Any registered power
+    // callback observes dying under the mutex before the worker returns.
+    device.input.firmware=nullptr;
+    IOFreeData(fw,LAPIS_NVT_LENGTH);
     (void)thread_terminate(current_thread());
     thread_block(THREAD_CONTINUE_NULL);
 }
@@ -248,7 +285,16 @@ extern "C" void native_tb520fu_input_start(void)
     int enabled=0;
     if (!PE_parse_boot_argn("tb520fu-touch",&enabled,sizeof(enabled)) || enabled!=1) return;
     if (__atomic_exchange_n(&device.requested,1u,__ATOMIC_ACQ_REL)) return;
+    // Consume the loader handoff synchronously, before boot attachments retire.
+    uint8_t *fw=readFirmware();
+    if (!fw) {
+        IOLog("TB520FU disabled touch: Tianma firmware missing or invalid\n");
+        return;
+    }
     thread_t thread=THREAD_NULL;
-    if (kernel_thread_start(worker,nullptr,&thread)==KERN_SUCCESS) thread_deallocate(thread);
-    else IOLog("TB520FU input worker creation failed\n");
+    if (kernel_thread_start(worker,fw,&thread)==KERN_SUCCESS) thread_deallocate(thread);
+    else {
+        IOFreeData(fw,LAPIS_NVT_LENGTH);
+        IOLog("TB520FU input worker creation failed\n");
+    }
 }

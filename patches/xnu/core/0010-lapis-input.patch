@@ -1,0 +1,23 @@
+TB520FU: start the local input consumer after the storage provider is registered.
+Origin-Commit: 4c507c15b5932aa0f6319bbe3704688d684a1dbd
+Upstream-Ref: UniXNU/UniXNU@0c1bac3d51a3009dca1708b15a5198f4b43d057a
+
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -208,6 +208,7 @@
+ extern void native_tb520fu_gop_display_start(void);
+ extern void tb710fu_cdc_start(void);
+ extern void native_source_storage_start(void);
++extern void native_tb520fu_input_start(void);
+ void IOKitInitializeTime(void);         /* XXX */
+ void IOSleep(unsigned int);             /* XXX */
+ void IOSetImageBoot(void);              /* XXX */
+@@ -706,6 +707,7 @@
+ 	bsd_init_kprintf("calling vfsinit\n");
+ 	vfsinit();
+ 	native_source_storage_start();
++	native_tb520fu_input_start();
+ 
+ #if CONFIG_PROC_UUID_POLICY
+ 	/* Initial proc_uuid_policy subsystem */

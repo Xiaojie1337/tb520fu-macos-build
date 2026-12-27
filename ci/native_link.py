@@ -79,6 +79,8 @@ def image_info(path):
 
 
 def build(work,recipient):
+    import lapis_input
+    lapis_input.spec()
     from lapis_geometry import IDENTITY,geometry_spec
     from lapis_kpi import KPI_ID,EXPORTS,spec
     from lapis_services import SERVICE_ID,SERVICES,service_spec
@@ -94,7 +96,10 @@ def build(work,recipient):
             and inputs['patches']['board:lapis-geometry']==IDENTITY
             and inputs['patches']['board:lapis-vfs-net']==KPI_ID
             and inputs['patches']['board:lapis-service-abi']==SERVICE_ID
-            and len(drivers['objects'])==29 and drivers['first_boot_archives']==ARCHIVES
+            and len(drivers['objects'])==29 and drivers['first_boot_archives']==lapis_input.ARCHIVES
+            and drivers['input_abi']['manifest']==lapis_input.IDENTITY
+            and drivers['input_abi']['hook']==lapis_input.HOOK_ID
+            and drivers['input_abi']['parser']==lapis_input.PARSER
             and drivers['driver_entry_points_resolved'] and not drivers['failed']
             and drivers['source_commit']==os.environ['GITHUB_SHA']
             and obj['missing_link_inputs']==0 and obj['first_link_reached'],'Unverified native inputs')
@@ -110,6 +115,7 @@ def build(work,recipient):
     rawinfo=image_info(raw)
     require(info['uuid']==rawinfo['uuid'],'Kernel and profile artifact differ')
     for kernel in [native,raw]:
+        lapis_input.check_link(kernel)
         symbols=subprocess.check_output(['xcrun','nm','-gUj',kernel],text=True).splitlines()
         require(all(symbols.count(n)==1 for n in EXPORTS),'Missing or duplicate VFS or DLIL definition')
         require(all(symbols.count(n)==1 for n in SERVICES),'Missing or duplicate service definition')
@@ -123,7 +129,8 @@ def build(work,recipient):
     require(0<total<450<<20,'Unexpected native output size')
     report=dict(target='TB520FU_PRC',stage='native-link',run=int(os.environ['GITHUB_RUN_ID']),
                 commit=os.environ['GITHUB_SHA'],profile=LOCK['profile'],upstream=LOCK['sources'][UP],
-                kernel=info,noctf=rawinfo,post=post,archive_names=ARCHIVES,driver_sources=drivers['objects'],
+                kernel=info,noctf=rawinfo,post=post,archive_names=lapis_input.ARCHIVES,driver_sources=drivers['objects'],
+                input_abi=drivers['input_abi'],
                 inputs=inputs,objects=obj,files={k:dict(sha256=digest(p),bytes=p.stat().st_size)
                     for k,p in files.items()},kernel_linked=True,prelinked=False,
                 flashable=False,hardware_verified=False)

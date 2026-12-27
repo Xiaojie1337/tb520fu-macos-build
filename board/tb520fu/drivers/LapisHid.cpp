@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Origin-Commit: 4c507c15b5932aa0f6319bbe3704688d684a1dbd
-// Source-interface build only until IOHIDFamily has passed a target ABI audit.
+// Match the locked 26C5035r IOHIDFamily layout and late class registration.
 // Keep the compiler's real inheritance, constructors and arm64e dispatch.
 #include <IOKit/IOBufferMemoryDescriptor.h>
 #include <IOKit/IOService.h>
@@ -77,7 +77,7 @@ LapisDigitizer *publish(IOService *provider,bool pen)
         d->release();
         return nullptr;
     }
-    d->registerService();
+    // IOHIDDevice::start already registers a service unless explicitly opted out.
     return d;
 }
 void retire(LapisDigitizer *&d)

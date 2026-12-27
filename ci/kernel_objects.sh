@@ -204,12 +204,12 @@ if [[ "$target" = link && ( "$phase" = all || "$phase" = kernel ) ]]; then
     test -s "$work/native-drivers.json"
     export XNU_BOOTSTRAP=0
     export XNU_EXTRA_LD_ARCHIVES=""
-    for group in LapisGOP LapisCDC LapisStorage LapisBoard; do
+    for group in LapisGOP LapisCDC LapisStorage LapisBoard LapisInput; do
         lib="$work/native-lapis/lib$group.a"
         test -s "$lib"
         XNU_EXTRA_LD_ARCHIVES="$XNU_EXTRA_LD_ARCHIVES -Wl,-force_load,$lib"
     done
-    echo "Linking the native TB520FU kernel with four first-boot libraries"
+    echo "Linking the native TB520FU kernel with the five first-boot libraries including HID"
     if ! bash scripts/build-xnu-4k-baseline.sh >"$work/native-link.log" 2>&1; then
         python3 "$ci_dir/native_link.py" --work "$work" --diagnose
         exit 1

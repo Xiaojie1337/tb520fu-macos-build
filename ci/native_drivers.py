@@ -15,6 +15,7 @@ from stage_drivers import stage, check, sha, once, pin, REF, UP, UFS, BOARD, git
 from build_drivers import sources, include_flags
 from verify.macho_archive import verify as verify_archive
 import public_drivers
+import lapis_input
 
 
 def module(p):
@@ -49,6 +50,7 @@ def apply_hooks(xnu):
     git(xnu,'apply','--check',HOOKS)
     git(xnu,'apply',HOOKS)
     git(xnu,'apply','--reverse','--check',HOOKS)
+    lapis_input.prepare(xnu)
     return {name:sha(xnu/name) for name in HOOK_BASE}
 
 
@@ -160,7 +162,7 @@ def build(work):
         summary.write_text(json.dumps(report,indent=2)+'\n')
     save()
     for name,expected in [('bsd/DEVELOPMENT/bsd_init.o',
-                            {'_native_tb520fu_gop_display_start','_tb710fu_cdc_start','_native_source_storage_start'}),
+                            {'_native_tb520fu_gop_display_start','_tb710fu_cdc_start','_native_source_storage_start',lapis_input.START}),
                            ('osfmk/DEVELOPMENT/serial_console.o',{'_tb710fu_cdc_log_tap_putc'})]:
         path=obj/name
         matches=[path] if path.exists() else list(obj.rglob(path.name))
@@ -262,7 +264,7 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
                     size=int(layout[1])
                     report['hid_interface']=dict(source_instance_bytes=size,reference_instance_bytes=0xd0,
                         size_matches_reference=size==0xd0,dispatch_abi_verified=False,
-                        local_firmware_required=True,enabled_in_boot=False)
+                        local_firmware_required=True,enabled_in_boot=False,transport='NGPUADD2')
                     print('IOHIDDevice source bytes',size,'reference',0xd0,'ABI qualification pending')
                 if path in (base,src/'ufs/NativeUfs.cpp',ram,BOARD/'LapisHid.cpp'):
                     init='__GLOBAL__sub_I_'+path.name
@@ -280,6 +282,11 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
                 print('FAILED',path.name,type(exc).__name__,str(exc)[:130] if isinstance(exc,ValueError) else '',flush=True)
             save()
         if len(members)==len(files):
+            if family=='LapisInput':
+                adapters=lapis_input.build(dest,members,target)
+                report['input_abi']=dict(manifest=lapis_input.IDENTITY,hook=lapis_input.HOOK_ID,
+                                         parser=lapis_input.PARSER,adapters={p.name:sha(p) for p in adapters})
+                members.extend(adapters)
             archive=dest/('lib'+family+'.a')
             try:
                 subprocess.run(['xcrun','libtool','-static','-o',archive,*members],check=True,timeout=60)
@@ -294,7 +301,7 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
                           '_lapis_hid_stop','__GLOBAL__sub_I_LapisHid.cpp'}
                     check(deps<=missing and deps<=defined and '_native_tb520fu_input_start' in defined and
                           {'_armcpu_spi_share','_native_tb520fu_gop_ready','_lapis_input_notify',
-                           '_lapis_input_event','_native_touch_firmware','_native_touch_firmware_size'}<=missing,
+                           '_lapis_input_event','_native_ram_block_gpu_addon','_inflate','_inflateEnd'}<=missing,
                           'Missing SPI, IRQ, HID, console or firmware imports')
                 imports=set().union(*report['hook_imports'].values())
                 for sym in sorted(defined & imports):
@@ -307,10 +314,11 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
                 report['failed'].append(family)
             save()
     expected={'_native_tb520fu_gop_display_start':'LapisGOP','_tb710fu_cdc_start':'LapisCDC',
-              '_native_source_storage_start':'LapisStorage','_tb710fu_cdc_log_tap_putc':'LapisBoard'}
+              '_native_source_storage_start':'LapisStorage','_tb710fu_cdc_log_tap_putc':'LapisBoard',
+              lapis_input.START:'LapisInput'}
     report['driver_entry_points_resolved']=report['definitions']==expected
-    report['first_boot_archives']=['LapisGOP','LapisCDC','LapisStorage','LapisBoard']
-    report['auxiliary_archives']=['LapisEPSS','LapisPresenter','LapisInput']
+    report['first_boot_archives']=lapis_input.ARCHIVES
+    report['auxiliary_archives']=['LapisEPSS','LapisPresenter']
     save()
     print('TB520FU native driver audit',len(report['objects']),'objects. Unlinked. Failed:',report['failed'])
     check(not report['failed'] and len(report['archives'])==len(groups)
