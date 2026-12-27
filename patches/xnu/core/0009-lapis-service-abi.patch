@@ -1,0 +1,223 @@
+Subject: [TB520FU] Validate length-aware kernel service calls and AMFI layout
+Origin-Commit: 0c1bac3d51a3009dca1708b15a5198f4b43d057a
+Upstream-Ref: UniXNU/UniXNU@0c1bac3d51a3009dca1708b15a5198f4b43d057a Darwin 26 KPI and macOS 27.3 profile
+
+diff --git a/libkern/amfi/amfi.c b/libkern/amfi/amfi.c
+--- a/libkern/amfi/amfi.c
++++ b/libkern/amfi/amfi.c
+@@ -13,6 +13,10 @@
+  */
+ #define AMFI_DARWIN26_TRUST_CACHE_VERSION 5
+ static SECURITY_READ_ONLY_LATE(amfi_t) amfi_darwin26;
++_Static_assert(__builtin_offsetof(amfi_t, TrustCache) == 0x118, "TrustCache table");
++_Static_assert(__builtin_offsetof(amfi_t, TrustCache.getUUID) == 0x190, "TrustCache v4 end");
++_Static_assert(__builtin_offsetof(amfi_t, OSEntitlements) == 0x198, "Entitlements v2");
++_Static_assert(sizeof(amfi_t) == 0x210, "Unexpected native AMFI size");
+ 
+ void
+ amfi_interface_register(const amfi_t *mfi)
+@@ -20,13 +24,21 @@
+ 	if (amfi) {
+ 		panic("AppleMobileFileIntegrity interface already set");
+ 	}
+-	if (mfi->TrustCache.version >= AMFI_DARWIN26_TRUST_CACHE_VERSION) {
++	if (!mfi || (mfi->TrustCache.version != TRUST_CACHE_INTERFACE_VERSION &&
++	    mfi->TrustCache.version != AMFI_DARWIN26_TRUST_CACHE_VERSION)) {
++		panic("Unsupported AMFI interface version");
++	}
++	if (mfi->TrustCache.version == AMFI_DARWIN26_TRUST_CACHE_VERSION) {
+ 		const size_t split = __builtin_offsetof(amfi_t, OSEntitlements);
+ 
+ 		memcpy(&amfi_darwin26, mfi, split);
+ 		memcpy((char *)&amfi_darwin26 + split, (const char *)mfi + split + sizeof(void *),
+ 		    sizeof(amfi_t) - split);
+ 		mfi = &amfi_darwin26;
++	}
++	if (mfi->OSEntitlements.version != OSENTITLEMENTS_INTERFACE_VERSION ||
++	    !mfi->TrustCache.query || !mfi->TrustCache.getUUID) {
++		panic("Incomplete AMFI interface");
+ 	}
+ 	amfi = mfi;
+ }
+diff --git a/libkern/image4/image4_v2.c b/libkern/image4/image4_v2.c
+--- a/libkern/image4/image4_v2.c
++++ b/libkern/image4/image4_v2.c
+@@ -16,6 +16,9 @@
+ void
+ image4_v2_interface_register(const void *interface)
+ {
++	if (!interface) {
++		panic("Missing libImage4_V2 interface");
++	}
+ 	if (_image4_v2_interface) {
+ 		panic("libImage4_V2 interface already set");
+ 	}
+diff --git a/bsd/kern/kern_cs.c b/bsd/kern/kern_cs.c
+--- a/bsd/kern/kern_cs.c
++++ b/bsd/kern/kern_cs.c
+@@ -660,9 +660,9 @@
+ csblob_get_cdhash_with_length(struct cs_blob *csblob, uint8_t *length)
+ {
+ 	if (length) {
+-		*length = CS_CDHASH_LEN;
+-	}
+-	return csblob_get_cdhash(csblob);
++		*length = csblob ? CS_CDHASH_LEN : 0;
++	}
++	return csblob ? csblob_get_cdhash(csblob) : NULL;
+ }
+ 
+ /*
+diff --git a/bsd/sys/code_signing.h b/bsd/sys/code_signing.h
+--- a/bsd/sys/code_signing.h
++++ b/bsd/sys/code_signing.h
+@@ -380,6 +380,27 @@
+ unrestrict_local_signing_cdhash(
+ 	const uint8_t *cdhash);
+ 
++typedef struct cs_cdhash_ext {
++	uint8_t hash[64];
++	size_t length;
++} cs_cdhash_ext_t;
++
++void
++set_compilation_service_cdhash_ext(
++	const cs_cdhash_ext_t *cdhash);
++
++void
++set_compilation_service_cdhash_with_length(
++	const cs_cdhash_ext_t *cdhash);
++
++bool
++match_compilation_service_cdhash_ext(
++	const cs_cdhash_ext_t *cdhash);
++
++bool
++match_compilation_service_cdhash_with_length(
++	const cs_cdhash_ext_t *cdhash);
++
+ /**
+  * The kernel or the monitor environments allocate some data which is used by AppleImage4
+  * for storing critical system information such as nonces. AppleImage4 uses this API to
+diff --git a/bsd/kern/kern_codesigning.c b/bsd/kern/kern_codesigning.c
+--- a/bsd/kern/kern_codesigning.c
++++ b/bsd/kern/kern_codesigning.c
+@@ -945,6 +945,38 @@
+ #endif
+ }
+ 
++_Static_assert(__builtin_offsetof(cs_cdhash_ext_t, length) == 64, "Darwin 26 hash length field");
++
++void
++set_compilation_service_cdhash_ext(
++	const cs_cdhash_ext_t *cdhash)
++{
++	if (cdhash && cdhash->length == CS_CDHASH_LEN) {
++		set_compilation_service_cdhash(cdhash->hash);
++	}
++}
++
++void
++set_compilation_service_cdhash_with_length(
++	const cs_cdhash_ext_t *cdhash)
++{
++	set_compilation_service_cdhash_ext(cdhash);
++}
++
++bool
++match_compilation_service_cdhash_ext(
++	const cs_cdhash_ext_t *cdhash)
++{
++	return cdhash && cdhash->length == CS_CDHASH_LEN && match_compilation_service_cdhash(cdhash->hash);
++}
++
++bool
++match_compilation_service_cdhash_with_length(
++	const cs_cdhash_ext_t *cdhash)
++{
++	return match_compilation_service_cdhash_ext(cdhash);
++}
++
+ kern_return_t
+ get_trust_level_kdp(
+ 	__unused pmap_t pmap,
+diff --git a/bsd/sys/trust_caches.h b/bsd/sys/trust_caches.h
+--- a/bsd/sys/trust_caches.h
++++ b/bsd/sys/trust_caches.h
+@@ -180,6 +180,13 @@
+ 	const uint8_t cdhash[kTCEntryHashSize],
+ 	uint8_t *rem_perms);
+ 
++kern_return_t
++query_trust_cache_with_length(
++	TCQueryType_t query_type,
++	const uint8_t *cdhash,
++	size_t cdhash_length,
++	TrustCacheQueryToken_t *query_token);
++
+ __END_DECLS
+ 
+ #endif /* KERNEL_PRIVATE */
+diff --git a/bsd/kern/kern_trustcache.c b/bsd/kern/kern_trustcache.c
+--- a/bsd/kern/kern_trustcache.c
++++ b/bsd/kern/kern_trustcache.c
+@@ -1122,6 +1122,19 @@
+ 	return ret;
+ }
+ 
++kern_return_t
++query_trust_cache_with_length(
++	TCQueryType_t query_type,
++	const uint8_t *cdhash,
++	size_t cdhash_length,
++	TrustCacheQueryToken_t *query_token)
++{
++	if (cdhash != NULL && cdhash_length != kTCEntryHashSize) {
++		return KERN_NOT_FOUND;
++	}
++	return query_trust_cache(query_type, cdhash, query_token);
++}
++
+ /*
+  * The trust cache management library uses a wrapper data structure to manage each
+  * of the trust cache modules. We know the exact number of static trust caches we
+diff --git a/config/Private.exports b/config/Private.exports
+--- a/config/Private.exports
++++ b/config/Private.exports
+@@ -392,6 +392,7 @@
+ _csblob_get_addr
+ _csblob_get_base_offset
+ _csblob_get_cdhash
++_csblob_get_cdhash_with_length
+ _csblob_get_code_directory
+ _csblob_get_entitlements
+ _csblob_get_der_entitlements
+@@ -786,6 +787,7 @@
+ _load_trust_cache_with_type
+ _load_legacy_trust_cache
+ _query_trust_cache
++_query_trust_cache_with_length
+ _query_trust_cache_for_rem
+ _m_cat
+ _m_free:_mbuf_free
+@@ -896,7 +898,9 @@
+ _code_signing_configuration
+ _disable_code_signing_feature
+ _set_compilation_service_cdhash
++_set_compilation_service_cdhash_with_length
+ _match_compilation_service_cdhash
++_match_compilation_service_cdhash_with_length
+ _set_local_signing_public_key
+ _get_local_signing_public_key
+ _unrestrict_local_signing_cdhash
+diff --git a/config/Libkern.exports b/config/Libkern.exports
+--- a/config/Libkern.exports
++++ b/config/Libkern.exports
+@@ -712,6 +712,7 @@
+ _img4_interface_register
+ _image4_dlxk_link
+ _image4_dlxk_get
++_image4_v2_interface_register
+ _inet_ntop
+ _inflate
+ _inflateEnd

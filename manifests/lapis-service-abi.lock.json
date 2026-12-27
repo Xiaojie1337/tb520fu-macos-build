@@ -1,0 +1,62 @@
+{
+  "target": "TB520FU_PRC",
+  "source": "0c1bac3d51a3009dca1708b15a5198f4b43d057a",
+  "vfs_net": "dae913fa06c189dfd3d5072612af3b777373595bb6c67dc4932b77216d6b49c5",
+  "include": {
+    "bsd/sys/codesign.h": "9fcf5493f3c1df43cc53796ff675004ced21849bb437b596c6a7d6c89a78bf4a",
+    "bsd/kern/kern_cs.c": "0eb7940ba83a2d60682519f6924fa39e8630a7f8359b7d319dd4aa561fb9d186",
+    "libkern/amfi/amfi.c": "9b26766c583b9e005b8d90fe79a57e93340fc945c72398536c98bb5d1082c3f6",
+    "libkern/conf/files": "72e7be3930dae34699d5c74dcd22734cd4ce2b112668e5b821980d384a0d1b7e",
+    "libkern/image4/image4_v2.c": "a9f30df1d44fd6cb49c84c685aee83ed3728100ff1e1bec061aaee665a9eb00b"
+  },
+  "board": {
+    "file": "patches/xnu/core/0009-lapis-service-abi.patch",
+    "sha256": "bab123a2c80ee49c845f4dd66d9d9cadf9948b74be00bcd3de03751ea035abee"
+  },
+  "files": {
+    "bsd/sys/codesign.h": [
+      "2f416bff50c43b88e5d964316c0eee050f095d582c998b4c8c7c3d6278c51cd3",
+      "9fcf5493f3c1df43cc53796ff675004ced21849bb437b596c6a7d6c89a78bf4a"
+    ],
+    "bsd/kern/kern_cs.c": [
+      "3a75f217f695b911b997aaf995827f0a9fd22cecea1fa0b7124a85a48fe9382a",
+      "ae24c9fadede944f6d598dd64e01b6eec482e0aa886223a98cb0cfc3da7142da"
+    ],
+    "libkern/amfi/amfi.c": [
+      "12c634363247cefb9cadf27dad1e587c2766dcfecd0f2eafa2ecb3c1d82b5851",
+      "c6c6efcd493bad9741a0dd825022a21b13bd21af00c975bc1e911bfb09d6fa94"
+    ],
+    "libkern/conf/files": [
+      "a037d17af25441e77462fd85b6dc9a885bdabd06c3ca23f4dcb327e023c4ebe7",
+      "72e7be3930dae34699d5c74dcd22734cd4ce2b112668e5b821980d384a0d1b7e"
+    ],
+    "libkern/image4/image4_v2.c": [
+      null,
+      "679185e431c186ddcbce000f483241f8c3a0b4a5a08d7df14098141fe53794e6"
+    ],
+    "bsd/kern/kern_trustcache.c": [
+      "460e3d289ff16d62eed4ad7b713eb52640a7108b449c3c85a6b04aba6589f383",
+      "de5c8d43a0c3c6b14614dcd6d9a7a2fc888fecce7ab262a1ce394aed9d80f3e9"
+    ],
+    "bsd/sys/trust_caches.h": [
+      "151bd89745a0141d7da91081503e3c3f0faa99be035b2c64c6f280e2fc5612d4",
+      "da592a7e1fb3bb04d635d396d0626e5a11f9f21ca9ccd50e4d30b530d36ed28c"
+    ],
+    "bsd/kern/kern_codesigning.c": [
+      "116f2b4308cf8a80e3a20a9bed2d08fa3773852b78a8028f4de9ef700d91468d",
+      "3bb99734fff4b7cbd678b369f9d6e2e740e2922ecfdc69b440a5d7644c57dfe8"
+    ],
+    "bsd/sys/code_signing.h": [
+      "319e5a2fb1d58637e349d0c328f3079232e7ee289cc83680ad10b886958fd81d",
+      "a577949df71fb7fc5cc58f3514f219247e7a060ec6944af74b0d4b5d256d6566"
+    ],
+    "config/Private.exports": [
+      "05f69dc1a328d28998daa7328cf6fdc09d87477e74996fc43957cdc00a9d03b1",
+      "d993bf0d54f93cca7565fb5f9c5d709154683aad8368af30e002c29d880db9cd"
+    ],
+    "config/Libkern.exports": [
+      "f9256a3fe5fa4729660933d42b096d883ce2b8c1e2ffd25c06263b854ba0b1ac",
+      "a7c88a4e59118e43fb0447d28a8efe92ab5bf3f2a1264ca1c72b572e2a986fff"
+    ]
+  }
+}

@@ -232,6 +232,8 @@ def prepare(work, online, link=False):
         patches['board:lapis-geometry']=prepare_geometry(up,xnu)
         from lapis_kpi import prepare_kpi
         patches['board:lapis-vfs-net']=prepare_kpi(up,xnu)
+        from lapis_services import prepare_services
+        patches['board:lapis-service-abi']=prepare_services(up,xnu)
     # Feed the standard header preparer the Git blob metadata from the exact local trees.
     # Materialize only the omitted public TrustCache headers. Never query an unpinned tag.
     saved = cache/'sources'
