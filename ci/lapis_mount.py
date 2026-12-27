@@ -54,7 +54,9 @@ def prepare_mount(up,xnu):
 
 def inspect_kernel(path):
     cfg=volumes()['binding']
+    from lapis_mount_binary import scan
     data=path.read_bytes()
+    scan(data,cfg,guarded=False)
     check(all((name+'\0').encode() in data for name in cfg['uuids']) and
           b'Lapis APFS: launch prerequisites failed, errno %d' in data and
           b'_lapis_prepare_volumes\0' in data and b'_lapis_resolve\0' in data and

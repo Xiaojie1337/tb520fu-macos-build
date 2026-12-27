@@ -11,6 +11,7 @@ UPSTREAM = {
 }
 HEADERS = {
     'LapisStore.h': '98db0ea8fb334e2e5b67d517b8c516d8c1fa3ce3dcde6d9c55b39a98ec803678',
+    'LapisPower.h': 'bc37f905dc370aaa51d6fe98025f4c075f330c1bdd360372f91cb60eb5a9ac32',
     'LapisGpt.h': 'd0543e21584c62f7002709f9f95e37eaae11560189684b9c0068ec4d4398fe29',
 }
 VOLUME='6DC115A8-9853-477B-B0F0-AE840C9E7961'
@@ -18,7 +19,7 @@ SEED_ID='af63a57452a0955c38dc9d1bc02ce6b975c788d76b1d4925918b41d1ce8cc348'
 ROOT_HEADER='d93a00b589d64b7e0757aa40288aaa927a5364382ec5a0dd08faa3629d9a7d8b'
 PROFILE='TB520FU_PRC-256GB-unixnu-192GiB-v1'
 RAM_SOURCE='c80308358edc267bbe780c11480627753a428eeae6e54999d675b7271bcd66b4'
-UFS_SOURCE='f6023be9f3b7f06eaab01174ec3089f99e1d9cb189d05d9374b7570f3d0e0c08'
+UFS_SOURCE='66cd1ac32f98387a81f597bc8782b04c6790ae882ea304f23989c8f8e04fcfbe'
 SYMBOLS={'_native_ufs_store_open','_native_ufs_store_gpt_check','_native_ufs_store_read',
          '_native_ufs_store_write','_native_ufs_store_sync','_native_ram_block_volume_seed',
          '_native_source_root_policies_load','_native_verified_block_volume_device',
@@ -77,6 +78,45 @@ extern "C" unsigned native_ufs_store_gpt_check (void);''')
     return false;
   }
   gRootObjects = layout->objects;''')
+    code=once(code,'#include "LapisStore.h"','#include "LapisStore.h"\n#include "LapisPower.h"')
+    code=once(code,'static bool hostBringUp (const char **why)', '''// No HBA access until both mapped GCC domains and all three bus gates qualify.
+static __attribute__((noinline)) bool lapisUfsReady(uintptr_t gccPage,uintptr_t phyPage,
+                                                   uintptr_t hci,uint32_t &qualifiedCaps,const char **why)
+{
+  auto gccRead=[=](unsigned offset) -> uint32_t {
+    if (offset>=lapis::kPhyRegion) return read32(phyPage,offset-lapis::kPhyRegion);
+    return read32(gccPage,offset-lapis::kGccRegion);
+  };
+  auto hciRead=[=](unsigned offset) -> uint32_t {
+    __asm__ volatile("dsb sy" ::: "memory");
+    return read32(hci,offset);
+  };
+  return lapis::qualifyUfs(gccRead,[](unsigned us){ IODelay(us); },hciRead,qualifiedCaps,why);
+}
+
+static bool hostBringUp (const char **why)''')
+    code=once(code,'  gRootDiagnostic.stage = "controller map";','''  uint32_t qualifiedCaps=0;
+  OSSharedPtr<IOMemoryMap> lapisGccMap,lapisPhyMap;
+  const uintptr_t gccPage=mapPhys(GCC_BASE+lapis::kGccRegion,4096,lapisGccMap);
+  const uintptr_t phyPage=mapPhys(GCC_BASE+lapis::kPhyRegion,4096,lapisPhyMap);
+  if (!gccPage || !phyPage) {
+    *why="TB520FU GCC power map";
+    return false;
+  }
+  gRootDiagnostic.stage = "controller map";''')
+    guard='  if (!lapisUfsReady(gccPage,phyPage,gHost.hc,qualifiedCaps,why)) return false;\n'
+    marker='  if (gRootDiagnosticEnabled) {\n    gRootDiagnostic.cap = read32 (gHost.hc, 0x00);'
+    code=once(code,marker,guard+marker)
+    code=once(code,'    gRootDiagnostic.cap = read32 (gHost.hc, 0x00);','    gRootDiagnostic.cap = qualifiedCaps;')
+    code=once(code,'  const bool wide = read32 (gHost.hc, 0) & 0x01000000;',
+              '  const bool wide = qualifiedCaps & 0x01000000;')
+    code=once(code,'  const unsigned entries = (read32 (gHost.hc, 0) & 0x1f) + 1;',
+              '  const unsigned entries = (qualifiedCaps & 0x1f) + 1;')
+    marker='  if (!hostStopQueue (why)) return false;'
+    code=once(code,marker,guard+marker)
+    region=code[code.index('static bool hostBringUp (const char **why)'):code.index(marker)]
+    check(region.count(guard)==2 and region.index(guard)<region.index('read32 (gHost.hc,') and
+          region.endswith(guard),'UFS handoff check moved')
     return code
 
 
@@ -150,6 +190,9 @@ def expected():
 
 def inspect_binary(path):
     data=path.read_bytes()
+    check(b'TB520FU GCC power map\0' in data and b'TB520FU UFS power or clock unavailable\0' in data and
+          b'TB520FU UFS incompatible queue state\0' in data and b'lapisUfsReady' in data,
+          'Missing SM8650 UFS handoff checks')
     check(VOLUME.encode()+b'\0' in data and b'TB520FU changed GPT\0' in data and
           b'TB520FU partition mirror mismatch\0' in data and b'TB520FU wrong store geometry\0' in data,
           'Expected the production Lapis persistence checks')
