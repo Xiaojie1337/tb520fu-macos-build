@@ -79,8 +79,9 @@ def image_info(path):
 
 
 def build(work,recipient):
-    import lapis_input
+    import lapis_input,lapis_driverkit
     lapis_input.spec()
+    lapis_driverkit.kit_spec()
     from lapis_geometry import IDENTITY,geometry_spec
     from lapis_kpi import KPI_ID,EXPORTS,spec
     from lapis_services import SERVICE_ID,SERVICES,service_spec
@@ -96,6 +97,7 @@ def build(work,recipient):
             and inputs['patches']['board:lapis-geometry']==IDENTITY
             and inputs['patches']['board:lapis-vfs-net']==KPI_ID
             and inputs['patches']['board:lapis-service-abi']==SERVICE_ID
+            and inputs['patches']['board:lapis-driverkit']==lapis_driverkit.IDENTITY
             and len(drivers['objects'])==29 and drivers['first_boot_archives']==lapis_input.ARCHIVES
             and drivers['input_abi']['manifest']==lapis_input.IDENTITY
             and drivers['input_abi']['hook']==lapis_input.HOOK_ID
@@ -119,6 +121,8 @@ def build(work,recipient):
         symbols=subprocess.check_output(['xcrun','nm','-gUj',kernel],text=True).splitlines()
         require(all(symbols.count(n)==1 for n in EXPORTS),'Missing or duplicate VFS or DLIL definition')
         require(all(symbols.count(n)==1 for n in SERVICES),'Missing or duplicate service definition')
+        require(symbols.count(lapis_driverkit.ENTRY)==symbols.count(lapis_driverkit.HANDLER)==1,
+                'DriverKit call or TB520FU console provider missing')
     print('Verified VFS / DLIL definitions:',len(EXPORTS),flush=True)
     print('Verified kernel service definitions:',len(SERVICES),flush=True)
     print('Native arm64e kernel',info['bytes'],'bytes,',info['symbols'],'symbols,',

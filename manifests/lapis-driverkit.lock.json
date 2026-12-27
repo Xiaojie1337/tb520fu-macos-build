@@ -1,0 +1,23 @@
+{
+  "target": "TB520FU_PRC",
+  "source": "0c1bac3d51a3009dca1708b15a5198f4b43d057a",
+  "previous": "2d716a377c7aa499c6f301220ec82470752e6bcd1575a771b61ba3b458df2131",
+  "profile_patch": "profiles/os/macos-27.3-26C5035r/patches/xnu-12377/macos-darwin26-kpi.patch",
+  "pre": {
+    "iokit/DriverKit/IOService.iig": "874c48d99a6663f339a21479d05fd39d2fdca0f6fdf0c1515d8d71391826363a",
+    "iokit/DriverKit/OSObject.iig": "bcd00a8dfda6bbb511156ca23cb9a6b1685a828c6b91bb589144bba91215aca1",
+    "iokit/Kernel/IOUserServer.cpp": "762d6dfb51fca17e90d08cd317a3a0cab7b9fde7cc83da5d95068c297a019256"
+  },
+  "upstream": {
+    "iokit/DriverKit/IOService.iig": "08e96526923bb2a34d8a5f9db09689e855dfb30fa1d6e732d9c00ad8d20b58cc",
+    "iokit/DriverKit/OSObject.iig": "1a1eed9ae7efe87b99349e275499e789ffd20d930a12ff09a22a63a32edcea48",
+    "iokit/Kernel/IOUserServer.cpp": "4f2e9d89f303782cf7862928d8a3310e07bc6c45eb3d1b4f6b1da3be2da2e034"
+  },
+  "post": {
+    "iokit/DriverKit/IOService.iig": "08e96526923bb2a34d8a5f9db09689e855dfb30fa1d6e732d9c00ad8d20b58cc",
+    "iokit/DriverKit/OSObject.iig": "1a1eed9ae7efe87b99349e275499e789ffd20d930a12ff09a22a63a32edcea48",
+    "iokit/Kernel/IOUserServer.cpp": "b7cd21cc896d6f87af6b0fe325c66d07a7eeac4851c169daabf16079df78e99e"
+  },
+  "board": "patches/xnu/core/0011-lapis-driverkit.patch",
+  "board_sha256": "80e8c5add0e04105662448f1369cd04f5cacf7ee06723640d03a1813713223ab"
+}

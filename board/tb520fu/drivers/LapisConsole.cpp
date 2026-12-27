@@ -6,6 +6,9 @@
 #include <IOKit/IOService.h>
 #include <IOKit/IOLib.h>
 #include <libkern/c++/OSArray.h>
+#include <libkern/c++/OSDictionary.h>
+#include <libkern/c++/OSNumber.h>
+#include <libkern/c++/OSString.h>
 #include <libkern/libkern.h>
 #include <pexpert/pexpert.h>
 #include "LapisBoard.h"
@@ -89,4 +92,42 @@ extern "C" void native_tb520fu_gop_display_start(void)
         IOLog("TB520FU: registered 2944x1840 EFI console, stride 11776\n");
     else
         IOLog("TB520FU: EFI console handoff unavailable, preserving PE state\n");
+}
+
+// DriverKit LOCAL calls stop at this service. Never pass a caller-controlled
+// name or dictionary to IOService::callPlatformFunction's untyped void* ABI.
+// The mode is latched before publication. Both wait modes complete synchronously.
+extern "C" IOReturn native_tb520fu_platform_call(IOService *service, OSString *name,
+    bool, OSDictionary *input, OSDictionary **output)
+{
+    if (!output) return kIOReturnBadArgument;
+    *output=nullptr;
+    if (!service || !name || !name->getLength()) return kIOReturnBadArgument;
+    if (!native_tb520fu_gop_ready() || service!=gProvider ||
+        !name->isEqualTo("TB520FUGetDisplayGeometry")) return kIOReturnUnsupported;
+    if (input && input->getCount()) return kIOReturnBadArgument;
+    if (service->isInactive()) return kIOReturnOffline;
+    OSDictionary *reply=OSDictionary::withCapacity(4);
+    if (!reply) return kIOReturnNoMemory;
+    const char *keys[]={"width","height","row-bytes","pixel-format"};
+    const uint32_t expected[]={LAPIS_WIDTH,LAPIS_HEIGHT,LAPIS_ROW_BYTES};
+    for (unsigned i=0;i<4;++i) {
+        OSObject *value=service->copyProperty(keys[i]);
+        bool valid=false;
+        if (i<3) {
+            OSNumber *number=OSDynamicCast(OSNumber,value);
+            valid=number && number->unsigned64BitValue()==expected[i];
+        } else {
+            OSString *format=OSDynamicCast(OSString,value);
+            valid=format && format->isEqualTo("BGRX8888");
+        }
+        const bool added=valid && reply->setObject(keys[i],value);
+        if (value) value->release();
+        if (!added) {
+            reply->release();
+            return valid ? kIOReturnNoMemory : kIOReturnNotReady;
+        }
+    }
+    *output=reply;
+    return kIOReturnSuccess;
 }

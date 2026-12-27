@@ -1,0 +1,36 @@
+TB520FU local DriverKit platform-function dispatch
+Origin-Commit: 4c507c15b5932aa0f6319bbe3704688d684a1dbd
+Upstream-Ref: UniXNU/UniXNU@0c1bac3d51a3009dca1708b15a5198f4b43d057a
+
+--- a/iokit/Kernel/IOUserServer.cpp
++++ b/iokit/Kernel/IOUserServer.cpp
+@@ -5639,20 +5639,15 @@
+ 	return reserved->uvars->userServer->serviceReleasePMAssertion(this, assertionID);
+ }
+ 
+-/*
+- * A DriverKit call of a kernel platform function (macOS 27). A kernel service
+- * answers it through a user platform function handler it registers; this
+- * kernel registers none, so the call is unsupported, as for a service without
+- * a handler. Calls are not forwarded to other DriverKit processes.
+- */
+-kern_return_t
+-IOService::CallPlatformFunction_Impl(OSString * functionName, bool waitForFunction __unused,
+-    OSDictionary * inParam __unused, OSDictionary ** outParam __unused)
+-{
+-	if (functionName == NULL) {
+-		return kIOReturnBadArgument;
+-	}
+-	return kIOReturnUnsupported;
++/* Dispatch only to the local service which owns the read-only board method. */
++extern "C" IOReturn native_tb520fu_platform_call(IOService *, OSString *,
++    bool, OSDictionary *, OSDictionary **);
++
++kern_return_t
++IOService::CallPlatformFunction_Impl(OSString * functionName, bool waitForFunction,
++    OSDictionary * inParam, OSDictionary ** outParam)
++{
++	return native_tb520fu_platform_call(this, functionName, waitForFunction, inParam, outParam);
+ }
+ 
+ void
