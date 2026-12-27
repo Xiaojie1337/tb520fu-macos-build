@@ -1,0 +1,43 @@
+{
+  "source": "0c1bac3d51a3009dca1708b15a5198f4b43d057a",
+  "target": "TB520FU_PRC",
+  "volumes": "cfc193d68f2d8fc81d04aaf9b487439f2055fdd4866c37dcc0ab4bcdb79d2312",
+  "previous": "8e228007a61b478aff6722b3c33128d2595057f8daf0ad8b3cebe1971e1c6ac4",
+  "series": "profiles/os/macos-27.3-26C5035r/patches/xnu/series",
+  "series_sha256": "5dc04b9260c323dade8a1c3398f32d6a9f89bf2808d1dbd45a7d1fd4ef1d73e3",
+  "pre": {
+    "bsd/vfs/vfs_subr.c": "75ffa35def63c2f3a4d815dce2c147717f90e5ca6518a1970058c380aa192738",
+    "bsd/vfs/vfs_vnops.c": "d45d4bf1d4e1e8079e1fb6c7275eb73e211833619c0b3f08ed3d637dc3d3e05a",
+    "bsd/vfs/vfs_syscalls.c": "2afde0b6ab2480414e740a139c5ed15608774af20dde8e5ad23652b9690b0b7d",
+    "bsd/vfs/vfs_attrlist.c": "735c2fe5f55f9cd3cddcd371b9c3afaef02660e7e2a5600c1fc4957a2ae44ca4"
+  },
+  "preserve": {
+    "bsd/vfs/vfs_lookup.c": "7ab52ac027ce0ed9b5450b3866a28be64a4ab00e7a94656a4c311f6301534640",
+    "bsd/kern/kern_exec.c": "a951895a8d4846d10a8e9b5fc911dc3995ca6258b87ae6d7e6077a553f130934",
+    "bsd/kern/LapisMount.h": "4f76ae71874b0c85592b22b98093196619696dfdbcc8a49524c9bda840186d79",
+    "bsd/kern/LapisVolumePins.h": "da2977f6ba170d394fd7a38f212785b4d99195706da3ed9f50d0d55f42e2884f",
+    "bsd/kern/kern_shutdown.c": "da2bd5c24e0729eca4663870ed0af4c5ff048961011c2aadecf5e1d44f827127"
+  },
+  "steps": [
+    {
+      "path": "profiles/os/macos-27.3-26C5035r/patches/xnu-12377/macos-union-one-volume.patch",
+      "sha256": "a399d5b712a9aa383d539f9ad116a86c7a8e93922c1bb230c4c0d2690c288cec",
+      "post": {
+        "bsd/vfs/vfs_subr.c": "f993aa63b7b8b9203a1c18277c0191c6bef4ae7566f40cfc6e8912c1ea74f5b8",
+        "bsd/vfs/vfs_vnops.c": "09283abe92217b393f9f4008b686a43d09a4a8e6c031d56b215d258090e05014",
+        "bsd/vfs/vfs_syscalls.c": "b7fc0fb276fbb11fc08452eb11223876c65c0a4e9ad7538abf47bceefa6f937a",
+        "bsd/vfs/vfs_attrlist.c": "26020d0a3fae7d690df46d70b2b65db64f9bf7fc28e6dd648828a5e039fcbe7a"
+      }
+    },
+    {
+      "path": "profiles/os/macos-27.3-26C5035r/patches/xnu-12377/macos-union-shutdown.patch",
+      "sha256": "77c5478988842db076e3229be30e3cc408b8162eda32c6aa14803d4f665eb688",
+      "post": {
+        "bsd/vfs/vfs_subr.c": "5aff8f49ddf7e9f26270daf1da361f49430ee034ed085bfa09abb725083f3f7a",
+        "bsd/vfs/vfs_vnops.c": "09283abe92217b393f9f4008b686a43d09a4a8e6c031d56b215d258090e05014",
+        "bsd/vfs/vfs_syscalls.c": "b7fc0fb276fbb11fc08452eb11223876c65c0a4e9ad7538abf47bceefa6f937a",
+        "bsd/vfs/vfs_attrlist.c": "26020d0a3fae7d690df46d70b2b65db64f9bf7fc28e6dd648828a5e039fcbe7a"
+      }
+    }
+  ]
+}

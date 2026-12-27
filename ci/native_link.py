@@ -79,7 +79,7 @@ def image_info(path):
 
 
 def build(work,recipient):
-    import lapis_input,lapis_driverkit,lapis_mount,lapis_compat
+    import lapis_input,lapis_driverkit,lapis_mount,lapis_compat,lapis_union
     sys.path.insert(0,str(ROOT/'tools'))
     import stage_store
     lapis_input.spec()
@@ -91,6 +91,7 @@ def build(work,recipient):
     spec()
     service_spec()
     lapis_compat.compatibility()
+    lapis_union.union_spec()
     inputs=json.loads((work/'native-inputs.json').read_bytes())
     drivers=json.loads((work/'native-drivers.json').read_bytes())
     require(drivers['persistent']==stage_store.evidence(work/'native-lapis/NativeRamBlock.cpp',
@@ -105,6 +106,7 @@ def build(work,recipient):
             and inputs['patches']['board:lapis-driverkit']==lapis_driverkit.IDENTITY
             and inputs['patches']['board:lapis-volumes']==lapis_mount.MOUNT_ID
             and inputs['patches']['board:lapis-compat']==lapis_compat.COMPAT_ID
+            and inputs['patches']['board:lapis-union']==lapis_union.UNION_ID
             and len(drivers['objects'])==29 and drivers['first_boot_archives']==lapis_input.ARCHIVES
             and drivers['input_abi']['manifest']==lapis_input.IDENTITY
             and drivers['input_abi']['hook']==lapis_input.HOOK_ID
@@ -133,6 +135,7 @@ def build(work,recipient):
         require(all(symbols.count(n)==1 for n in EXPORTS),'Missing or duplicate VFS or DLIL definition')
         require(all(symbols.count(n)==1 for n in SERVICES),'Missing or duplicate service definition')
         lapis_compat.verify_symbols(symbols)
+        lapis_union.check_binary(kernel,symbols)
         require(symbols.count(lapis_driverkit.ENTRY)==symbols.count(lapis_driverkit.HANDLER)==1,
                 'DriverKit call or TB520FU console provider missing')
     print('Verified VFS / DLIL definitions:',len(EXPORTS),flush=True)
