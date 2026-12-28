@@ -8,6 +8,8 @@ static unsigned page, tick_count, writes, first, arm, complete, boot, ack, reset
 static uint8_t ram[0x200000], event[120];
 static unsigned armed, armed_at, arm_count, disarm_count, bad_arm, bad_report, accepted_fingers, accepted_pen;
 static unsigned managed,sleep_count,reset_fault,reset_attempts,last_level;
+static unsigned finger_errors,pen_errors,up_fingers,up_pen;
+static uint8_t fw_protocol=0xf1;
 static uint8_t lapis_slave(uint8_t byte, size_t pos)
 {
     static unsigned reg;
@@ -31,7 +33,11 @@ static uint8_t lapis_slave(uint8_t byte, size_t pos)
         assert(frames);
         if (!off) return 0x17;
         if (off==1) return 0xe8;
-        if (off==12) return 0xf1;
+        if (off==4) return 0x07;
+        if (off==5) return 0x30;
+        if (off==6) return 0x0b;
+        if (off==7) return 0x80;
+        if (off==12) return fw_protocol;
         if (off==34) return 0x60;
         if (off==35) return 0x52;
     }
@@ -107,13 +113,67 @@ static int report(void *ctx,const uint8_t *data,unsigned len)
     if (bad_report) return -5;
     if (len==TB710FU_HID_TOUCH_BYTES) {
         assert(data[0]==TB710FU_HID_TOUCH_REPORT_ID);
+        if (finger_errors) { --finger_errors; return -5; }
+        assert(data[61]==1 && (data[1]==2 || data[1]==3) && data[2]==1);
         if (!armed) assert(data[61]==1 && data[1]==2 && data[2]==1);
+        if (data[1]==2) ++up_fingers;
         accepted_fingers++;
     } else {
         assert(len==TB710FU_HID_PEN_BYTES && data[0]==TB710FU_HID_PEN_REPORT_ID);
+        if (pen_errors) { --pen_errors; return -5; }
+        if (!data[1]) ++up_pen;
         accepted_pen++;
     }
     return 0;
+}
+
+static void report_recovery(struct lapis_input *in)
+{
+    unsigned base=in->deliveries;
+    for (unsigned i=0;i<40;++i) assert(!lapis_input_event(in));
+    assert(in->deliveries==base && !in->pending_release);
+    // Two transient touch failures do not affect the simultaneous pen-down.
+    event[0]=9; event[64]=247; event[65]=1; event[71]=2; event[78]=253;
+    unsigned errors=in->report_failures;
+    finger_errors=2;
+    assert(!lapis_input_event(in) && !finger_errors && in->report_failures==errors+2);
+    assert(in->deliveries==base+2 && in->reported.down==1 && in->reported.pen_in_range);
+    unsigned f=up_fingers,p=up_pen;
+    event[0]=event[64]=0; event[65]=255; event[71]=0; event[78]=1;
+    finger_errors=3;
+    assert(!lapis_input_event(in) && in->running && armed && in->pending_release==LAPIS_TOUCH);
+    assert(in->reported.down==1 && !in->reported.pen_in_range && up_pen==p+1 && up_fingers==f);
+    // Even a run of invalid touch frames must not lose a pending release.
+    event[64]=1;
+    for (unsigned i=0;i<15;++i) assert(!lapis_input_event(in) && up_fingers==f);
+    assert(!lapis_input_event(in) && up_fingers==f+1 && !in->reported.down && !in->pending_release);
+    assert(!lapis_input_event(in) && up_fingers==f+1 && up_pen==p+1);
+    event[0]=9; event[64]=247; event[65]=1; event[71]=2; event[78]=253;
+    assert(!lapis_input_event(in) && in->reported.down && in->reported.pen_in_range);
+    event[0]=event[64]=0; event[65]=255; event[71]=0; event[78]=1;
+    pen_errors=6;
+    assert(!lapis_input_event(in) && in->pending_release==LAPIS_PEN);
+    assert(up_fingers==f+2 && up_pen==p+1 && !in->reported.down && in->reported.pen_in_range);
+    for (unsigned i=0;i<16;++i) assert(!lapis_input_event(in) && in->pending_release==LAPIS_PEN);
+    assert(!pen_errors && in->running && armed);
+    for (unsigned i=0;i<16;++i) assert(!lapis_input_event(in));
+    assert(up_pen==p+2 && !in->pending_release && !in->reported.pen_in_range);
+    // A failed first press must not manufacture an unmatched release.
+    event[0]=9; event[64]=247; finger_errors=3; base=in->deliveries;
+    assert(!lapis_input_event(in) && !in->reported.down && !in->pending_release);
+    event[0]=event[64]=0;
+    for (unsigned i=0;i<16;++i) assert(!lapis_input_event(in));
+    assert(in->deliveries==base && up_fingers==f+2 && up_pen==p+2);
+    // Recovery still runs after disarming. There is no SPI transfer to a
+    // sleeping controller while the host retries the HID release.
+    event[0]=9; event[64]=247;
+    assert(!lapis_input_event(in) && in->reported.down);
+    finger_errors=3;
+    unsigned count=writes;
+    assert(!lapis_input_stop(in) && !armed && in->pending_release==LAPIS_TOUCH);
+    assert(!lapis_input_stop(in) && writes==count && up_fingers==f+3 && !in->pending_release);
+    event[0]=event[64]=0;
+    puts("PASS: independent HID retry limits, deferred releases, quiet idle, no spurious up or SPI restart");
 }
 
 static void lifecycle(struct sim *sim,struct geni_spi *spi,struct lapis_se se,const uint8_t *data)
@@ -129,11 +189,11 @@ static void lifecycle(struct sim *sim,struct geni_spi *spi,struct lapis_se se,co
     event[0]=9; event[64]=247; event[65]=255; event[78]=1;
     assert(!lapis_input_notify(&in,1,1,0,120));
     assert(armed && in.running && in.touch.pen_enabled && in.touch.events.down==1);
-    assert(accepted_fingers==1 && accepted_pen==1 && frames==armed_at+1);
+    assert(accepted_fingers==1 && !accepted_pen && frames==armed_at+1);
     before=writes;
     assert(!lapis_input_notify(&in,1,1,0,120) && writes==before);
     event[64]^=1;
-    assert(!lapis_input_event(&in) && accepted_fingers==1 && accepted_pen==2);
+    assert(!lapis_input_event(&in) && accepted_fingers==1 && !accepted_pen);
     event[64]^=1;
     assert(!lapis_input_notify(&in,1,1,1,120));
     assert(!armed && !in.running && accepted_fingers==2 && !in.touch.events.down && sleep_count==1);
@@ -154,11 +214,20 @@ static void lifecycle(struct sim *sim,struct geni_spi *spi,struct lapis_se se,co
     assert(!lapis_input_stop(&in) && !lapis_input_stop(&in) && arm_count==disarm_count);
     bad_arm=1; before=frames;
     assert(lapis_input_notify(&in,1,1,0,120)<0 && !armed && !in.running && frames==before+1);
-    bad_arm=0; bad_report=1;
-    assert(lapis_input_notify(&in,1,1,0,120)<0 && !armed && !in.running);
-    bad_report=0; before=writes;
+    bad_arm=0; bad_report=1; event[0]=9; event[64]=247;
+    assert(!lapis_input_notify(&in,1,1,0,120) && armed && in.running && !in.reported.down);
+    assert(in.report_failures==3 && !in.pending_release);
+    bad_report=0; event[0]=event[64]=0;
+    report_recovery(&in);
+    before=writes;
     assert(lapis_input_notify(&in,1,1,0,99)<0 && !armed && writes==before);
+    fw_protocol=0;
+    event[0]=9; event[1]=0x32; event[2]=0x54; event[3]=0x67; event[4]=4;
+    event[64]=(uint8_t)(0-9-0x32-0x54-0x67-4);
     assert(!lapis_input_notify(&in,1,1,0,0) && armed && in.running);
+    assert(in.touch.events.protocol==0 && in.touch.events.abs_x_max==1840 && in.touch.events.abs_y_max==2944);
+    assert(in.reported.slots[0].x==0x547 && in.reported.slots[0].y==1839-0x326);
+    fw_protocol=0xf1;
     before=writes;
     assert(!lapis_input_notify(&in,1,0,1,0) && !armed && arm_count==disarm_count);
     assert(writes==before && sleep_count==1);

@@ -20,8 +20,50 @@ static void frame(uint8_t *p)
     checksum(p,65);
     checksum(p+65,14);
 }
+static void packed(uint8_t *p, unsigned x, unsigned y)
+{
+    assert(x<=4095 && y<=4095);
+    p[0]=9; p[1]=x>>4; p[2]=y>>4; p[3]=(uint8_t)((x<<4)|(y&15));
+    p[4]=4;
+    frame(p);
+}
+
+static void test_legacy(void)
+{
+    struct lapis_events s={0};
+    struct lapis_reports r;
+    uint8_t p[120]={0};
+    p[65]=1; set16(p+70,12);
+    packed(p,0x326,0x547);
+    assert(p[1]==0x32 && p[2]==0x54 && p[3]==0x67);
+    // Unknown, swapped, F1 and 12-bit saturation limits are not proof of
+    // this panel's pixel geometry. The pen remains independently usable.
+    const uint16_t invalid[][2]={{0,0},{1840,0},{0,2944},{2944,1840},{18400,29440},{4095,4095}};
+    for (unsigned i=0;i<sizeof(invalid)/sizeof(*invalid);++i) {
+        s.abs_x_max=invalid[i][0]; s.abs_y_max=invalid[i][1];
+        assert(!lapis_decode(&s,p,sizeof(p),&r) && r.flags==(LAPIS_TOUCH_BAD|LAPIS_PEN));
+        assert(!s.down && s.pen_in_range && le16(r.pen+6)==12);
+    }
+    s.abs_x_max=1840; s.abs_y_max=2944;
+    for (unsigned i=0;i<=4095;++i) {
+        for(unsigned axis=0;axis<2;++axis) {
+            unsigned x=axis?0:i, y=axis?i:0;
+            packed(p,x,y);
+            struct lapis_events old=s;
+            assert(!lapis_decode(&s,p,sizeof(p),&r) && (r.flags&LAPIS_PEN));
+            if (x>1840 || y>2944) {
+                assert((r.flags&LAPIS_TOUCH_BAD) && !memcmp(&old,&s,sizeof(s)));
+            } else {
+                assert((r.flags&LAPIS_TOUCH) && s.down==1);
+                assert(s.slots[0].x==(y==2944?2943:y) && s.slots[0].y==(x==1840?0:1839-x));
+            }
+        }
+    }
+    puts("PASS: 8192 legacy coordinates, 6 unknown ranges rejected, independent pen reports");
+}
 static void test_events(void)
 {
+    test_legacy();
     struct lapis_events s = {.protocol=0xf1};
     struct lapis_reports r;
     uint8_t p[120] = {0};
@@ -62,10 +104,10 @@ static void test_events(void)
     assert(!lapis_decode(&s,p,sizeof p,&r) && (r.flags & LAPIS_TOUCH_BAD) && !s.down);
     p[6]=0; set16(p+1,18401); frame(p);
     assert(!lapis_decode(&s,p,sizeof p,&r) && (r.flags & LAPIS_TOUCH_BAD));
-    s.protocol = 0;
+    s.protocol = 0; s.abs_x_max=1840; s.abs_y_max=2944;
     p[1]=0x32; p[2]=0x54; p[3]=0x67; p[4]=4; frame(p);
-    assert(!lapis_decode(&s,p,sizeof p,&r) && s.slots[0].x==0x547/10 &&
-           s.slots[0].y==(18399-0x326)/10 && s.slots[0].width==4);
+    assert(!lapis_decode(&s,p,sizeof p,&r) && s.slots[0].x==0x547 &&
+           s.slots[0].y==1839-0x326 && s.slots[0].width==4);
     p[0]=30<<3; p[1]=5;
     for (unsigned i=1;i<=3;i++) {
         p[2]=i%3; frame(p);

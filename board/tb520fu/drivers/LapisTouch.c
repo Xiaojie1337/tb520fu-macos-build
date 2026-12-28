@@ -25,14 +25,24 @@ static int fingers(struct lapis_events *s, const uint8_t *frame, struct lapis_re
         unsigned x, y, w;
         if (s->protocol == 0xf1) {
             x = be16(q+1); y = be16(q+3); w = q[5];
+            if (x > 18400 || y > 29440) return LAPIS_TOUCH_BAD;
+            if (x == 18400) x = 18399;
+            if (y == 29440) y = 29439;
+            x /= 10;
+            y /= 10;
         } else {
+            // Legacy packets have only 12 bits per axis. Accept the native
+            // portrait pixel geometry only when FWINFO declares it explicitly.
+            // Never apply the F1 ten-units-per-pixel divisor to this packet.
+            if (s->abs_x_max != 1840 || s->abs_y_max != 2944) return LAPIS_TOUCH_BAD;
             x = (q[1] << 4) | (q[3] >> 4);
             y = (q[2] << 4) | (q[3] & 15); w = q[4];
+            if (x > s->abs_x_max || y > s->abs_y_max) return LAPIS_TOUCH_BAD;
+            if (x == 1840) x = 1839;
+            if (y == 2944) y = 2943;
         }
-        if (x > 18400 || y > 29440 || (mask & (1u << (id-1)))) return LAPIS_TOUCH_BAD;
-        if (x == 18400) x = 18399;
-        if (y == 29440) y = 29439;
-        next[id-1] = (struct lapis_position){(uint16_t)(y/10), (uint16_t)((18399-x)/10), (uint8_t)(w ? w : 1)};
+        if (mask & (1u << (id-1))) return LAPIS_TOUCH_BAD;
+        next[id-1] = (struct lapis_position){(uint16_t)y, (uint16_t)(1839-x), (uint8_t)(w ? w : 1)};
         mask |= 1u << (id-1);
     }
     // A missing contact gets one explicit release using its last coordinates.
@@ -160,6 +170,8 @@ int lapis_touch_start(struct lapis_touch *t, struct geni_spi *spi, const struct 
         (r=tb710fu_nvt_read(&t->chip,TB710FU_NVT_EVENT_BUF,first,sizeof(first))) ||
         (r=tb710fu_nvt_read_fw_info(&t->chip,TB710FU_NVT_EVENT_BUF,&t->fw))) return r;
     t->events.protocol = t->fw.proto;
+    t->events.abs_x_max = t->fw.abs_x_max;
+    t->events.abs_y_max = t->fw.abs_y_max;
     t->active = 1;
     return 0;
 }
@@ -184,21 +196,75 @@ int lapis_touch_read(struct lapis_touch *t, struct lapis_reports *out)
     return r;
 }
 
-// Never submit a report with a failed checksum. A bad stylus frame does not
-// invalidate a good touch report from the same transaction, or vice versa.
-static int deliver(struct lapis_input *s, const struct lapis_reports *out)
+// Only successfully submitted contacts may be used to generate a release.
+// The decoder's protocol, watchdog and FWINFO remain local to the controller.
+static void contacts(struct lapis_events *dst, const struct lapis_events *src, unsigned mask)
 {
-    int status = 0;
+    if (mask & LAPIS_TOUCH) {
+        dst->down = src->down;
+        memcpy(dst->slots, src->slots, sizeof(dst->slots));
+    }
+    if (mask & LAPIS_PEN) dst->pen_in_range = src->pen_in_range;
+}
+
+static unsigned active_reports(const struct lapis_events *e)
+{
+    return (e->down ? LAPIS_TOUCH : 0u) | (e->pen_in_range ? LAPIS_PEN : 0u);
+}
+
+static void submit(struct lapis_input *s, unsigned channel, const struct lapis_reports *out,
+                   const struct lapis_events *next)
+{
+    unsigned index = channel == LAPIS_PEN;
+    const uint8_t *p = index ? out->pen : out->touch;
+    unsigned n = index ? sizeof(out->pen) : sizeof(out->touch);
+    for (unsigned i = 0; i < 3; ++i) {
+        if (i) delay(s->spi,1);
+        if (!s->report(s->sink,p,n)) {
+            ++s->deliveries;
+            contacts(&s->reported,next,channel);
+            s->pending_release &= ~channel;
+            s->cooldown[index] = 0;
+            return;
+        }
+        ++s->report_failures;
+    }
+    // The transport stays live. On a sustained HID failure, discard stale
+    // motion and resynchronize just this service with a neutral report.
+    s->pending_release |= active_reports(&s->reported) & channel;
+    s->cooldown[index] = 16;
+}
+
+static void flush_releases(struct lapis_input *s, unsigned stop)
+{
+    if (stop) {
+        s->cooldown[0] = s->cooldown[1] = 0;
+        s->pending_release |= active_reports(&s->reported);
+    } else {
+        for (unsigned i=0;i<2;++i)
+            if (s->cooldown[i]) --s->cooldown[i];
+    }
+    if (s->pending_release) {
+        struct lapis_reports out;
+        struct lapis_events neutral = s->reported;
+        lapis_touch_release(&neutral,&out);
+        if ((s->pending_release & LAPIS_TOUCH) && !s->cooldown[0])
+            submit(s,LAPIS_TOUCH,&out,&neutral);
+        if ((s->pending_release & LAPIS_PEN) && !s->cooldown[1])
+            submit(s,LAPIS_PEN,&out,&neutral);
+    }
+    contacts(&s->touch.events,&s->reported,LAPIS_TOUCH | LAPIS_PEN);
+}
+
+// The two checksums, successful state and retry budgets are independent.
+static void deliver(struct lapis_input *s, const struct lapis_reports *out)
+{
+    struct lapis_events *next = &s->touch.events;
     s->last_flags = out->flags;
-    if (out->flags & LAPIS_TOUCH) {
-        if (s->report(s->sink,out->touch,sizeof(out->touch))) status = TB710FU_NVT_ERR_BUS;
-        else s->deliveries++;
-    }
-    if (out->flags & LAPIS_PEN) {
-        if (s->report(s->sink,out->pen,sizeof(out->pen))) status = TB710FU_NVT_ERR_BUS;
-        else s->deliveries++;
-    }
-    return status;
+    unsigned send = out->flags & (active_reports(next) | active_reports(&s->reported));
+    if ((send & LAPIS_TOUCH) && !s->cooldown[0]) submit(s,LAPIS_TOUCH,out,next);
+    if ((send & LAPIS_PEN) && !s->cooldown[1]) submit(s,LAPIS_PEN,out,next);
+    contacts(next,&s->reported,LAPIS_TOUCH | LAPIS_PEN);
 }
 
 int lapis_input_stop(struct lapis_input *s)
@@ -217,11 +283,7 @@ int lapis_input_stop(struct lapis_input *s)
         rc=tb710fu_nvt_write(&s->touch.chip,TB710FU_NVT_EVENT_BUF+TB710FU_NVT_EVENT_HOST_CMD,
                               &sleep,sizeof(sleep));
     }
-    if (s->touch.events.down || s->touch.events.pen_in_range) {
-        struct lapis_reports out;
-        lapis_touch_release(&s->touch.events,&out);
-        if (deliver(s,&out) && !rc) rc = TB710FU_NVT_ERR_BUS;
-    }
+    flush_releases(s,1);
     s->touch.active = s->touch.pen_enabled = 0;
     return rc;
 }
@@ -261,8 +323,9 @@ int lapis_input_notify(struct lapis_input *s, unsigned panel, unsigned bus, unsi
     r = s->gate(s->sink,LAPIS_TS_INTID,LAPIS_TS_IRQ,1);
     if (r) return fail_input(s,r);
     struct lapis_reports out;
-    if ((r=lapis_touch_read(&s->touch,&out)) || (r=deliver(s,&out)))
-        return fail_input(s,r);
+    flush_releases(s,0);
+    if ((r=lapis_touch_read(&s->touch,&out))) return fail_input(s,r);
+    deliver(s,&out);
     if (lapis_touch_enable_pen(&s->touch)) s->pen_failures++;
     s->running = 1;
     s->fault = 0;
@@ -274,8 +337,10 @@ int lapis_input_event(struct lapis_input *s)
     if (!s || !s->running || !s->armed || !s->bus || !s->panel || s->suspended)
         return TB710FU_NVT_ERR_STATE;
     struct lapis_reports out;
+    flush_releases(s,0);
     int r = lapis_touch_read(&s->touch,&out);
-    if (r || (r=deliver(s,&out))) return fail_input(s,r);
+    if (r) return fail_input(s,r);
+    deliver(s,&out);
     if (out.flags & LAPIS_RELOAD) {
         r = lapis_input_stop(s);
         if (r) { s->fault = r; return r; }

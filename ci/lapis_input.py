@@ -19,16 +19,20 @@ VIRTUAL='__ZTV14LapisDigitizer'
 ARCHIVES=['LapisGOP','LapisCDC','LapisStorage','LapisBoard','LapisInput']
 BUS_FILES=['LapisInput.cpp','LapisTouch.c','LapisTouch.h','LapisPins.h','LapisBus.h']
 
-def bus_inputs():
-    return {name:sha(ROOT/'board/tb520fu/drivers'/name) for name in BUS_FILES}
+def bus_inputs(source_dir=None):
+    directory=ROOT/'board/tb520fu/drivers' if source_dir is None else source_dir
+    check(directory.resolve(strict=True)==directory and
+          all((directory/name).is_file() and not (directory/name).is_symlink() for name in BUS_FILES),
+          'Unexpected touch source path')
+    return {name:sha(directory/name) for name in BUS_FILES}
 
-def check_transport(path):
+def check_transport(path,*,source_dir=None):
     imports=nm(path,['-u','-j'])
     required={'_IOLockSleep','_IOLockWakeup','_native_tb520fu_gop_ready','_lapis_input_notify',
               '_lapis_input_event','_lapis_input_stop','_native_ram_block_gpu_addon','_inflate','_inflateEnd'}
     check('_armcpu_spi_share' not in imports and required<=imports,
           'Unexpected shared IRQ or missing sleep, HID, console or firmware imports')
-    return dict(mode='bounded-poll',sources=bus_inputs(),active_ms=4,idle_ms=8,
+    return dict(mode='bounded-poll',sources=bus_inputs(source_dir),active_ms=4,idle_ms=8,
                 shared_irq=False,checked_imports=sorted(required),object_sha256=sha(path))
 
 def fingerprint(name):

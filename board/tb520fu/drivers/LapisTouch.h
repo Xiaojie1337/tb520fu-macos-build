@@ -27,6 +27,7 @@ struct lapis_position {
 struct lapis_events {
     struct lapis_position slots[10];
     uint16_t down;
+    uint16_t abs_x_max, abs_y_max;
     uint8_t protocol, watchdog, stylus, pen_in_range;
 };
 struct lapis_reports {
@@ -61,6 +62,10 @@ struct lapis_input {
     int (*report)(void *, const uint8_t *bytes, unsigned length);
     unsigned running, armed, panel, bus, suspended, rate, reloads;
     unsigned failures, last_flags, deliveries, pen_failures;
+    // One bit per HID service. A failed release must precede its next press.
+    unsigned pending_release, report_failures;
+    uint8_t cooldown[2];
+    struct lapis_events reported;
     int fault;
 };
 int lapis_input_notify(struct lapis_input *, unsigned panel, unsigned bus, unsigned suspended, unsigned panel_hz);

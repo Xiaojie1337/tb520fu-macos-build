@@ -182,12 +182,22 @@ static IOReturn powerChanged(void *,void *,natural_t msg,IOService *,void *,vm_s
     IOLockUnlock(device.mutex);
     return kIOReturnSuccess;
 }
-static bool family()
+static const OSMetaClass *hidFamilyClass()
 {
-    if (OSKextLoadKextWithIdentifier("com.apple.iokit.IOHIDFamily")!=kOSReturnSuccess) return false;
     const OSSymbol *name=OSSymbol::withCString("IOHIDDevice");
     auto *meta=name ? OSMetaClass::getMetaClassWithName(name) : nullptr;
     if (name) name->release();
+    return meta;
+}
+static bool family()
+{
+    // A prelinked family can already be live. As in the reference probe,
+    // require the actual metaclass and its ABI before registering the subclass.
+    auto *meta=hidFamilyClass();
+    if (!meta) {
+        (void)OSKextLoadKextWithIdentifier("com.apple.iokit.IOHIDFamily");
+        meta=hidFamilyClass();
+    }
     if (!meta || meta->getClassSize()!=lapis_hid_source_size()) return false;
     void *handle=OSMetaClass::preModLoad(g_kernel_kmod_info.name);
     if (!handle) return false;
@@ -268,6 +278,7 @@ static void run()
     IOLockLock(device.mutex);
     device.dying=1;
     int stopped=lapis_input_stop(&device.input);
+    if (device.input.pending_release) IOLog("TB520FU touch retiring with pending HID release\n");
     int released=lapis_bus_release(&device.bus);
     IOLockUnlock(device.mutex);
     if (stopped || released) IOLog("TB520FU bus release failed %d/%d\n",stopped,released);
