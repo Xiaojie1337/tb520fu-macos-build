@@ -218,7 +218,10 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
     ram=stage_store.persistent_driver(up,dest,package/'SourceRootBinding.cpp')
     report['persistent']=stage_store.evidence(ram,src/'ufs/NativeUfs.cpp')
     storage_inc.append(up/'drivers/RamBlock')
-    display_tools=lapis_sim_display if sim_display else lapis_display
+    if sim_display == 'v2':
+        import lapis_sim_display_v2 as display_tools
+    else:
+        display_tools=lapis_sim_display if sim_display else lapis_display
     if sim_display:
         display_builder,display_abi=display_tools.stage(src/'gop',dest,ref=work/'ref',existing=True)
     else:
@@ -354,10 +357,12 @@ if __name__=='__main__':
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--work',type=Path,required=True)
     ap.add_argument('--prepare',action='store_true')
-    ap.add_argument('--sim-display',action='store_true')
+    displays=ap.add_mutually_exclusive_group()
+    displays.add_argument('--sim-display',action='store_true')
+    displays.add_argument('--sim-display-v2',action='store_true')
     args=ap.parse_args()
     work=args.work.resolve(strict=True)
     if args.prepare:
         prepare(work)
     else:
-        build(work,sim_display=args.sim_display)
+        build(work,sim_display='v2' if args.sim_display_v2 else args.sim_display)

@@ -94,7 +94,10 @@ def build(work,recipient):
     lapis_union.union_spec()
     inputs=json.loads((work/'native-inputs.json').read_bytes())
     drivers=json.loads((work/'native-drivers.json').read_bytes())
-    if 'lifetime' in drivers['display_abi']:
+    if drivers['display_abi'].get('profile')=='lapis-simulator-display-v2':
+        import lapis_sim_display_v2
+        lapis_sim_display_v2.verify_receipt(drivers['display_abi'])
+    elif 'lifetime' in drivers['display_abi']:
         import lapis_sim_display
         lapis_sim_display.verify_receipt(drivers['display_abi'])
     else:
