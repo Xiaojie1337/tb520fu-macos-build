@@ -197,7 +197,7 @@ if [[ "$phase" = all || "$phase" = platform ]]; then
     python3 scripts/build-arm-driver.py ArmCpu
     python3 scripts/build-libpthread-kernel.py
     if [ "$target" = link ]; then
-        python3 "$ci_dir/native_drivers.py" --work "$work"
+        python3 "$ci_dir/native_drivers.py" --work "$work" --sim-display
     fi
 fi
 if [[ "$target" = link && ( "$phase" = all || "$phase" = kernel ) ]]; then

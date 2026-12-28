@@ -17,6 +17,7 @@ from verify.macho_archive import verify as verify_archive
 import public_drivers
 import lapis_input
 import lapis_display
+import lapis_sim_display
 import stage_store
 
 
@@ -129,7 +130,7 @@ def volatile_driver(up,dest):
     return staged
 
 
-def build(work):
+def build(work, *, sim_display=False):
     up=work/'UniXNU'
     os.environ.update(UNIXNU_XNU_ARCH='arm64e',UNIXNU_IOS_VERSION='27.0',UNIXNU_XNU_TARGET='macosx',
                       ZERO_AR_DATE='1')
@@ -217,7 +218,11 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
     ram=stage_store.persistent_driver(up,dest,package/'SourceRootBinding.cpp')
     report['persistent']=stage_store.evidence(ram,src/'ufs/NativeUfs.cpp')
     storage_inc.append(up/'drivers/RamBlock')
-    display_builder,display_abi=lapis_display.stage(work/'ref',src/'gop',dest)
+    display_tools=lapis_sim_display if sim_display else lapis_display
+    if sim_display:
+        display_builder,display_abi=display_tools.stage(src/'gop',dest,ref=work/'ref',existing=True)
+    else:
+        display_builder,display_abi=display_tools.stage(work/'ref',src/'gop',dest)
     framebuffer=dest/lapis_display.OBJECTS[0]
     groups={
         'LapisBoard':sources(src),
@@ -282,8 +287,8 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
                     check(init in external.splitlines(),'Missing late constructor')
                     out=late
                     if path==framebuffer:
-                        display=lapis_display.audit(display_builder,display_abi,late,dest)
-                        lapis_display.verify_receipt(display)
+                        display=display_tools.audit(display_builder,display_abi,late,dest)
+                        display_tools.verify_receipt(display)
                         report['display_abi']=display
                         print('Verified',display['slots'],'GOP slots,',len(display['owned']),
                               'family methods and',len(display['base']),'base methods',flush=True)
@@ -349,5 +354,10 @@ if __name__=='__main__':
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--work',type=Path,required=True)
     ap.add_argument('--prepare',action='store_true')
+    ap.add_argument('--sim-display',action='store_true')
     args=ap.parse_args()
-    (prepare if args.prepare else build)(args.work.resolve(strict=True))
+    work=args.work.resolve(strict=True)
+    if args.prepare:
+        prepare(work)
+    else:
+        build(work,sim_display=args.sim_display)

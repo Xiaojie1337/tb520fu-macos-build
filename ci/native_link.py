@@ -94,7 +94,11 @@ def build(work,recipient):
     lapis_union.union_spec()
     inputs=json.loads((work/'native-inputs.json').read_bytes())
     drivers=json.loads((work/'native-drivers.json').read_bytes())
-    lapis_display.verify_receipt(drivers['display_abi'])
+    if 'lifetime' in drivers['display_abi']:
+        import lapis_sim_display
+        lapis_sim_display.verify_receipt(drivers['display_abi'])
+    else:
+        lapis_display.verify_receipt(drivers['display_abi'])
     require(drivers['display_abi']['late']==drivers['objects'][lapis_display.OBJECTS[0]]
             and set(lapis_display.OBJECTS)<=drivers['objects'].keys(),'Display objects missing')
     require(drivers['persistent']==stage_store.evidence(work/'native-lapis/NativeRamBlock.cpp',
