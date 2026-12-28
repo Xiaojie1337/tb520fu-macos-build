@@ -15,8 +15,9 @@ enum {
     LAPIS_UART10 = 0x888000, LAPIS_I2C6 = 0xa98000, LAPIS_I2C7 = 0xa9c000
 };
 #define LAPIS_GOP_BASE UINT64_C(0xd5100000)
-// Logical connector, UUIDv5(URL, "urn:lenovo:tb520fu:lapis:builtin-display").
-#define LAPIS_DISPLAY_CONTAINER "C0371E03-2551-5F11-BB32-AB7433B7D074"
+// NativeLegacyDisplay::containerID for our ADT without unique-chip-id.
+// Validate the generated EDID and the runtime string before registration.
+#define LAPIS_DISPLAY_CONTAINER "2FF8CF9B-F12E-5990-8E08-C41910E3203D"
 struct lapis_gop {
     uint64_t phys, size;
     uint32_t width, height, stride, format;

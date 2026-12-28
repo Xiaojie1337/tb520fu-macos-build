@@ -1,0 +1,75 @@
+{
+  "profile": {
+    "base": {
+      "free": 22,
+      "newUserClient": 245,
+      "registerService": 188,
+      "setPowerState": 259,
+      "start": 190,
+      "stop": 191
+    },
+    "files": {
+      "LapisBoard.h": "256b5e592db772491532e5e9ac1f6a41e66403dfbb612f53884f46108113bf24",
+      "LapisConsole.cpp": "8f51c4bbbd106e8d5b60cb380c8199a8cb60d6315768d682e72e43b488a632af",
+      "LapisDisplay.h": "c1b19374e33295f5597ec6fc229e0bffb7ff5a425ce55e363d4c803ad27fc25b",
+      "LapisDisplayCopy.inc": "5335727176fde775d369df83e77ebf40725a09d7706568ef64ce91e4273e01d3",
+      "LapisDisplayStart.inc": "00db80395b6bd0cf6a4b87fd9088e537cabd0a93db10e19f31c07a9454584f0c",
+      "LapisDisplaySupport.inc": "b5a14b44cacd97f00b47d883ca9469f7d6c2ef4df673e8fa3ef1c1a1af5832cf"
+    },
+    "generated": {
+      "GopDisplayTraits.cpp": "1d3009a8ba268475698f6f08babec6b86b8427e42c2add9f0415b3da19c53e0f",
+      "GopDisplayTraits.h": "8f2c6d06636e83687b8e7fab400a3f5b6e8656d22873c989554ff4394f08f3b1",
+      "LapisDisplayStart.cpp": "8dbc2e2f61d8623b4c4248910491822f2fd4198c71a2c7c95253b3459d42a4c7",
+      "LapisDisplaySupport.cpp": "59e3957aa4c8390a1195760e11940c0846f97a0d949df465a25a3c75be2e780d",
+      "NativeLegacyDisplay.cpp": "356b53613adb3508dcf946d3c7cd200f4795102a9cfffdf6da6630ba0ce7fd9c",
+      "OriginalLegacyFramebufferABI.h": "632042efde39ec97afbedc82a1979a9f62bad09520e45a4e5156ccb42c92564d"
+    },
+    "hardware_verified": false,
+    "owned": [
+      284,
+      289,
+      290,
+      291,
+      294,
+      307,
+      312,
+      313,
+      318,
+      320,
+      333,
+      343,
+      361,
+      362,
+      365,
+      409,
+      411,
+      416,
+      417,
+      420,
+      423,
+      428,
+      429,
+      461,
+      462,
+      463,
+      470,
+      479
+    ],
+    "profile": "lapis-efi-cpu-60",
+    "reference": "4c507c15b5932aa0f6319bbe3704688d684a1dbd",
+    "slots": 483,
+    "source": "b0d812d578efa2acb005b66f73168891719af09a"
+  },
+  "sources": {
+    "NativeHalfCodes.h": "a7271b437deb79b1c5e2fc59e6d06a70ba07edca7155ba408222de978c48dcef",
+    "NativeLegacyDisplay.cpp": "465f5ebfe1df7228c66ecebd2b17a9971a7af64882efd132a907b1b0abacb78a",
+    "NativeLegacyRequest.h": "81e89e1f40f2f1d0919567f53bc0564c650488843082693d00b9ea256cafae21",
+    "package/GopDisplayLayout.h": "6fd44ba0006997f3f5ed8ce2e6e08afbb5dee7fb6c851145a2820dc404afbd8c",
+    "package/GopDisplayStart.cpp": "780f4914b91fea5a3ee1e8edd09df685a9238be885876834990ab33508c40c95",
+    "package/GopDisplaySupport.cpp": "8dab3a6470caeb94014788f2a3d8c40e99be4ea8c9c9221f43ffd5424a5ff3f8",
+    "scripts/build-tb710fu-gop-display.py": "b9353b87cf231fce404b089856f33a764b9ea976272859ee2788b5c73688d58b",
+    "scripts/check-gop-display-abi.py": "b24f769c9ffa2dd056eb3c04adf1fb1742f6e5654e86b8dcac3db1018255f33a",
+    "scripts/legacy-display-26C5035r.json": "b599faa9edcecfba11dfde53c934a0eaef70ee22afe8273f5f138d0b58df5b52"
+  },
+  "target": "TB520FU_PRC"
+}

@@ -16,6 +16,7 @@ from build_drivers import sources, include_flags
 from verify.macho_archive import verify as verify_archive
 import public_drivers
 import lapis_input
+import lapis_display
 import stage_store
 
 
@@ -216,9 +217,11 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
     ram=stage_store.persistent_driver(up,dest,package/'SourceRootBinding.cpp')
     report['persistent']=stage_store.evidence(ram,src/'ufs/NativeUfs.cpp')
     storage_inc.append(up/'drivers/RamBlock')
+    display_builder,display_abi=lapis_display.stage(work/'ref',src/'gop',dest)
+    framebuffer=dest/lapis_display.OBJECTS[0]
     groups={
         'LapisBoard':sources(src),
-        'LapisGOP':[BOARD/'LapisConsole.cpp'],
+        'LapisGOP':[BOARD/'LapisConsole.cpp',*(dest/n for n in lapis_display.OBJECTS)],
         'LapisPresenter':[src/'gop/NativeGOPPresenter.cpp'],
         'LapisCDC':[package/'Tb710fuUsbCdc/CdcXnu.c',package/'Tb710fuRpmhXnu.cpp'],
         'LapisEPSS':[package/'Tb710fuCpuFreq.cpp'],
@@ -233,6 +236,9 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
             out=dest/(path.stem+'.o')
             includes=common+(storage_inc if family=='LapisStorage' else [])
             opts=flags+include_flags(src)+(storage_flags if family=='LapisStorage' else [])
+            if family=='LapisGOP':
+                includes=includes+[src/'gop',up/'.cache/xnu-work/libkern']
+                opts+=['-DNATIVE_LEGACY_MACOS=1']
             if family=='LapisInput':
                 opts+=['-I'+str(hid_root),'-idirafter',str(sdk)]
             cmd=adapter.compile_command(recipe,path,out,includes,opts)
@@ -266,7 +272,7 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
                         size_matches_reference=size==0xd0,dispatch_abi_verified=False,
                         local_firmware_required=True,enabled_in_boot=False,transport='NGPUADD2')
                     print('IOHIDDevice source bytes',size,'reference',0xd0,'ABI qualification pending')
-                if path in (base,src/'ufs/NativeUfs.cpp',ram,BOARD/'LapisHid.cpp'):
+                if path in (base,src/'ufs/NativeUfs.cpp',ram,BOARD/'LapisHid.cpp',framebuffer):
                     init='__GLOBAL__sub_I_'+path.name
                     late=out.with_suffix('.late.o')
                     storage.defer_constructor(out,late,init)
@@ -275,11 +281,20 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
                     external=subprocess.check_output(['xcrun','nm','-g','-j','-U',late],text=True)
                     check(init in external.splitlines(),'Missing late constructor')
                     out=late
+                    if path==framebuffer:
+                        display=lapis_display.audit(display_builder,display_abi,late,dest)
+                        lapis_display.verify_receipt(display)
+                        report['display_abi']=display
+                        print('Verified',display['slots'],'GOP slots,',len(display['owned']),
+                              'family methods and',len(display['base']),'base methods',flush=True)
                 members.append(out)
                 report['objects'][path.name]=sha(out)
             except (RuntimeError, ValueError, SystemExit, subprocess.SubprocessError) as exc:
                 report['failed'].append(path.name)
                 print('FAILED',path.name,type(exc).__name__,str(exc)[:130] if isinstance(exc,ValueError) else '',flush=True)
+                if path==framebuffer:
+                    save()
+                    raise
             save()
         if len(members)==len(files):
             if family=='LapisInput':
@@ -297,6 +312,9 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
                 defined=set(subprocess.check_output(['xcrun','nm','-g','-j','-U',archive],text=True).splitlines())
                 if family=='LapisStorage':
                     check(stage_store.SYMBOLS<=defined,'Missing native storage and GPT APIs')
+                if family=='LapisGOP':
+                    undefined=set(subprocess.check_output(['xcrun','nm','-u','-j',archive],text=True).splitlines())
+                    lapis_display.check_archive(defined,undefined)
                 if family=='LapisInput':
                     missing=set(subprocess.check_output(['xcrun','nm','-u','-j',members[0]],text=True).splitlines())
                     deps={'_lapis_hid_power','_lapis_hid_publish','_lapis_hid_report','_lapis_hid_source_size',

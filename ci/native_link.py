@@ -79,7 +79,7 @@ def image_info(path):
 
 
 def build(work,recipient):
-    import lapis_input,lapis_driverkit,lapis_mount,lapis_compat,lapis_union
+    import lapis_input,lapis_driverkit,lapis_mount,lapis_compat,lapis_union,lapis_display
     sys.path.insert(0,str(ROOT/'tools'))
     import stage_store
     lapis_input.spec()
@@ -94,6 +94,9 @@ def build(work,recipient):
     lapis_union.union_spec()
     inputs=json.loads((work/'native-inputs.json').read_bytes())
     drivers=json.loads((work/'native-drivers.json').read_bytes())
+    lapis_display.verify_receipt(drivers['display_abi'])
+    require(drivers['display_abi']['late']==drivers['objects'][lapis_display.OBJECTS[0]]
+            and set(lapis_display.OBJECTS)<=drivers['objects'].keys(),'Display objects missing')
     require(drivers['persistent']==stage_store.evidence(work/'native-lapis/NativeRamBlock.cpp',
             work/'lapis-sources/ufs/NativeUfs.cpp'),'Wrong storage build')
     obj=json.loads((work/'kernel-objects.json').read_bytes())
@@ -107,7 +110,7 @@ def build(work,recipient):
             and inputs['patches']['board:lapis-volumes']==lapis_mount.MOUNT_ID
             and inputs['patches']['board:lapis-compat']==lapis_compat.COMPAT_ID
             and inputs['patches']['board:lapis-union']==lapis_union.UNION_ID
-            and len(drivers['objects'])==29 and drivers['first_boot_archives']==lapis_input.ARCHIVES
+            and len(drivers['objects'])==33 and drivers['first_boot_archives']==lapis_input.ARCHIVES
             and drivers['input_abi']['manifest']==lapis_input.IDENTITY
             and drivers['input_abi']['hook']==lapis_input.HOOK_ID
             and drivers['input_abi']['parser']==lapis_input.PARSER
@@ -135,6 +138,7 @@ def build(work,recipient):
         require(all(symbols.count(n)==1 for n in EXPORTS),'Missing or duplicate VFS or DLIL definition')
         require(all(symbols.count(n)==1 for n in SERVICES),'Missing or duplicate service definition')
         lapis_compat.verify_symbols(symbols)
+        lapis_display.check_link(symbols)
         lapis_union.check_binary(kernel,symbols)
         require(symbols.count(lapis_driverkit.ENTRY)==symbols.count(lapis_driverkit.HANDLER)==1,
                 'DriverKit call or TB520FU console provider missing')
@@ -151,6 +155,7 @@ def build(work,recipient):
                 commit=os.environ['GITHUB_SHA'],profile=LOCK['profile'],upstream=LOCK['sources'][UP],
                 kernel=info,noctf=rawinfo,post=post,archive_names=lapis_input.ARCHIVES,driver_sources=drivers['objects'],
                 input_abi=drivers['input_abi'],persistent=drivers['persistent'],
+                display_abi=drivers['display_abi'],
                 inputs=inputs,objects=obj,files={k:dict(sha256=digest(p),bytes=p.stat().st_size)
                     for k,p in files.items()},kernel_linked=True,prelinked=False,
                 flashable=False,hardware_verified=False)

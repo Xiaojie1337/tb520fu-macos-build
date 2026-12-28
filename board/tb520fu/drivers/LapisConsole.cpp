@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Origin-Commit: 4c507c15b5932aa0f6319bbe3704688d684a1dbd
-// Keep XNU's platform console active. Publish only the visible EFI scanout
-// range, once. No panel mode changes or user clients are needed at L1.
+// Keep a single owner of the visible EFI range for both console and display.
 #include <IOKit/IODeviceMemory.h>
 #include <IOKit/IOService.h>
 #include <IOKit/IOLib.h>
 #include <libkern/c++/OSArray.h>
 #include <libkern/c++/OSDictionary.h>
 #include <libkern/c++/OSNumber.h>
+#include <libkern/c++/OSMetaClass.h>
 #include <libkern/c++/OSString.h>
 #include <libkern/libkern.h>
 #include <pexpert/pexpert.h>
 #include "LapisBoard.h"
+
+extern "C" bool native_tb520fu_queue_display(IOService *);
 
 namespace {
 static unsigned gState;
@@ -40,7 +42,12 @@ static IOService *publishConsole(IOService *resources, const PE_Video &video)
         if (ranges) ranges->release();
         return nullptr;
     }
-    IOService *provider = new IOService;
+    OSObject *nub=OSMetaClass::allocClassWithName("AppleARMIODevice");
+    IOService *provider=OSDynamicCast(IOService,nub);
+    if (!provider) {
+        OSSafeReleaseNULL(nub);
+        provider=new IOService;
+    }
     if (!provider || !provider->init()) {
         if (provider) provider->release();
         ranges->release();
@@ -68,7 +75,9 @@ static IOService *publishConsole(IOService *resources, const PE_Video &video)
         provider->release();
         return nullptr;
     }
-    provider->registerService();
+    // A dedicated AppleARMIODevice needs no competing driver match. The
+    // early IOService fallback remains a discoverable console provider.
+    if (!provider->metaCast("AppleARMIODevice")) provider->registerService();
     return provider;
 }
 }
@@ -88,9 +97,12 @@ extern "C" void native_tb520fu_gop_display_start(void)
         gProvider = publishConsole(IOService::getResourceService(), v);
     const bool ready = gProvider != nullptr;
     __atomic_store_n(&gState, ready ? 2u : 0u, __ATOMIC_RELEASE);
-    if (ready)
+    if (ready) {
         IOLog("TB520FU: registered 2944x1840 EFI console, stride 11776\n");
-    else
+        if (v.v_display==1 && gProvider->metaCast("AppleARMIODevice") &&
+            native_tb520fu_queue_display(gProvider))
+            IOLog("TB520FU: queued firmware display worker\n");
+    } else
         IOLog("TB520FU: EFI console handoff unavailable, preserving PE state\n");
 }
 

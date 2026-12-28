@@ -5,7 +5,7 @@ from lapis_kpi import ROOT,sha,check,spec
 from lapis_services import SERVICE_ID,service_spec
 
 IDENTITY='9e038419c0937b233ffddc89659e221f476fa1a4f29e1f11bf58849b0c1d5d49'
-PROVIDER='e8662b2a32fd0090a5e4dad7b1645423e80594d741e4a196380123a6c0d802be'
+PROVIDER='8f51c4bbbd106e8d5b60cb380c8199a8cb60d6315768d682e72e43b488a632af'
 ENTRY='__ZN9IOService20CallPlatformFunctionEP8OSStringbP12OSDictionaryPS3_PFiP15OSMetaClassBase5IORPCE'
 HANDLER='_native_tb520fu_platform_call'
 
